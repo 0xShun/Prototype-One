@@ -16,7 +16,7 @@ from importlib import import_module
 from types import SimpleNamespace
 
 from accounts.models import PushSubscription, UserNotification
-from accounts.email_backend import GmailApiEmailBackend
+from accounts.email_backend import GmailApiEmailBackend, GmailEmailBackendError, GMAIL_SEND_URL
 
 from .helpers import create_counselor, create_student, create_support_admin
 
@@ -65,10 +65,10 @@ class AccountFlowTests(TestCase):
         self.assertEqual(login_response.status_code, 302)
         self.assertEqual(login_response.url, reverse('home'))
 
-    def test_gmail_backend_sends_email_message_through_api(self):
+    def test_gmail_backend_sends_email_message_through_requests(self):
         backend = GmailApiEmailBackend()
-        service = Mock()
-        credentials = object()
+        session = Mock()
+        credentials = Mock(token='access-token')
         email = EmailMessage(
             subject='Verify account',
             body='Click the verification link.',
@@ -76,22 +76,39 @@ class AccountFlowTests(TestCase):
             to=['student@example.com'],
         )
 
-        with patch('accounts.email_backend.build', return_value=service) as build:
+        with patch('accounts.email_backend.AuthorizedSession', return_value=session) as authorized_session:
             with patch.object(backend, '_credentials', return_value=credentials):
                 self.assertEqual(backend.send_messages([email]), 1)
 
-        build.assert_called_once_with(
-            'gmail',
-            'v1',
-            credentials=credentials,
-            cache_discovery=False,
-        )
-        send_call = service.users.return_value.messages.return_value.send
-        self.assertEqual(send_call.call_count, 1)
-        raw_message = send_call.call_args.kwargs['body']['raw']
+        authorized_session.assert_called_once_with(credentials)
+        session.post.assert_called_once()
+        send_call = session.post.call_args
+        self.assertEqual(send_call.args[0], GMAIL_SEND_URL)
+        self.assertEqual(send_call.kwargs['timeout'], 30)
+        raw_message = send_call.kwargs['json']['raw']
         decoded_message = base64.urlsafe_b64decode(raw_message.encode('ascii')).decode('utf-8')
         self.assertIn('Subject: Verify account', decoded_message)
         self.assertIn('Click the verification link.', decoded_message)
+        session.close.assert_called_once()
+
+    def test_gmail_backend_surfaces_network_errors(self):
+        backend = GmailApiEmailBackend()
+        session = Mock()
+        session.post.side_effect = OSError('Network is unreachable')
+        email = EmailMessage(
+            subject='Verify account',
+            body='Click the verification link.',
+            from_email='StudentSense <studentsense953@gmail.com>',
+            to=['student@example.com'],
+        )
+
+        with patch('accounts.email_backend.AuthorizedSession', return_value=session):
+            with patch.object(backend, '_credentials', return_value=Mock(token='access-token')):
+                with self.assertRaises(GmailEmailBackendError) as error:
+                    backend.send_messages([email])
+
+        self.assertIsInstance(error.exception.__cause__, OSError)
+        session.close.assert_called_once()
 
     def test_invalid_verification_token_does_not_activate_account(self):
         self.client.post(reverse('register'), {

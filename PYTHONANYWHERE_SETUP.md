@@ -45,6 +45,10 @@ accounts additionally require counselor-administrator approval after email
 verification. The Gmail OAuth client and token files are secrets; do not commit
 them to Git or place them in a public static/media directory.
 
+The Gmail backend uses Google Auth's Requests transport so it can use
+PythonAnywhere's outbound proxy on free accounts. Keep `googleapis.com` on the
+PythonAnywhere allowlist; paid accounts have unrestricted outbound access.
+
 Authorize the Gmail account locally using the Desktop app client JSON:
 
 ```bash
