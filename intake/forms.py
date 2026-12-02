@@ -66,7 +66,6 @@ class IntakeResponseForm(forms.ModelForm):
         model = IntakeResponse
         fields = [
             *[f'q{i}' for i in range(1, 23)],
-            'supporting_file',
             'presenting_concern',
         ]
         labels = {

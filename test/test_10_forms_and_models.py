@@ -1,5 +1,4 @@
 from django.test import TestCase
-from django.core.files.uploadedfile import SimpleUploadedFile
 
 from accounts.forms import StudentRegistrationForm
 from intake.forms import IntakeResponseForm
@@ -89,14 +88,13 @@ class IntakeFormTests(TestCase):
         for index in range(1, 23):
             self.assertEqual(list(form.fields[f'q{index}'].widget.choices), expected_choices)
 
-    def test_intake_form_includes_expanded_fields(self):
+    def test_intake_form_excludes_supporting_file_upload(self):
         form = IntakeResponseForm()
 
         self.assertEqual(
             list(form.fields.keys()),
             [
                 *[f'q{i}' for i in range(1, 23)],
-                'supporting_file',
                 'presenting_concern',
             ],
         )
@@ -204,33 +202,6 @@ class IntakeFormTests(TestCase):
             f'q{i}': 1 for i in range(1, 23)
         })
         self.assertEqual(predict_support_signal(low_response)['label'], 'Low')
-
-    def test_intake_form_accepts_allowed_supporting_file(self):
-        form = IntakeResponseForm(files={
-            'supporting_file': SimpleUploadedFile(
-                'support-notes.pdf', b'%PDF-1.4 test', content_type='application/pdf'
-            ),
-        })
-
-        self.assertNotIn('supporting_file', form.errors)
-
-    def test_intake_form_accepts_jpg_and_png_supporting_files(self):
-        for filename, content_type in [('photo.jpg', 'image/jpeg'), ('photo.png', 'image/png')]:
-            form = IntakeResponseForm(files={
-                'supporting_file': SimpleUploadedFile(filename, b'image', content_type=content_type),
-            })
-
-            self.assertNotIn('supporting_file', form.errors)
-
-    def test_intake_form_rejects_disallowed_supporting_file(self):
-        form = IntakeResponseForm(files={
-            'supporting_file': SimpleUploadedFile(
-                'unsafe.exe', b'MZ', content_type='application/x-msdownload'
-            ),
-        })
-
-        self.assertIn('supporting_file', form.errors)
-
 
 class ModelTests(TestCase):
     def test_string_representations_are_clear(self):

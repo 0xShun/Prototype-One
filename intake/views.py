@@ -174,7 +174,7 @@ def save_draft(request):
 @login_required
 def create_intake(request):
     if request.method == 'POST':
-        form = IntakeResponseForm(request.POST, request.FILES)
+        form = IntakeResponseForm(request.POST)
         if form.is_valid():
             intake = form.save(commit=False)
             intake.student = request.user

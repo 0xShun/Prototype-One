@@ -10,7 +10,7 @@
             <p>{{ checkin_standard_note }}</p>
         </div>
     {% endif %}
-    <form method="post" id="intake-form" enctype="multipart/form-data" novalidate>
+    <form method="post" id="intake-form" novalidate>
         {% csrf_token %}
         <div class="intake-progress" aria-live="polite">
             <div class="intake-progress__label">
@@ -36,13 +36,6 @@
         <section class="intake-section intake-final-details" id="intake-final-details" hidden aria-labelledby="intake-final-title">
             <h3 id="intake-final-title" tabindex="-1">Anything else you would like to share?</h3>
             <p class="intake-section__copy">This optional note is shared with counselors who can access your student record.</p>
-            {% comment %}
-            <div class="intake-field">
-                {{ form.supporting_file.label_tag }}
-                {{ form.supporting_file }}
-                {{ form.supporting_file.errors }}
-            </div>
-            {% endcomment %}
             <div class="intake-field">
                 {{ form.presenting_concern.label_tag }}
                 {{ form.presenting_concern }}

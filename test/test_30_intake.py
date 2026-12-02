@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.core.files.base import ContentFile
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.contrib.auth import get_user_model
 from django.test import override_settings
 from django.test import TestCase
@@ -44,6 +45,25 @@ class IntakeFlowTests(TestCase):
             self.assertTrue(urgent_request.initiated_by_system)
             self.assertEqual(urgent_request.messages.first().sender, ContactMessage.Sender.SYSTEM)
             self.assertTrue(UserNotification.objects.filter(recipient=self.student, kind=UserNotification.Kind.URGENT_HELP).exists())
+
+    def test_wellbeing_check_ignores_uploaded_supporting_files(self):
+        self.client.force_login(self.student)
+        with tempfile.TemporaryDirectory() as media_root, self.settings(MEDIA_ROOT=media_root):
+            response = self.client.post(
+                reverse('intake:create'),
+                {
+                    **{f'q{i}': 3 for i in range(1, 23)},
+                    'supporting_file': SimpleUploadedFile(
+                        'support-notes.pdf',
+                        b'%PDF-1.4 test',
+                        content_type='application/pdf',
+                    ),
+                },
+            )
+
+        self.assertEqual(response.status_code, 302)
+        intake = IntakeResponse.objects.get(student=self.student)
+        self.assertFalse(intake.supporting_file)
 
     def test_new_high_result_returns_reviewed_conversation_to_dashboard(self):
         counselor = create_counselor('highfollowup')
