@@ -9,15 +9,18 @@
                             <h2>Your support request</h2>
                             <p>{{ active_request.status }}{% if active_request.assigned_counselor %} · Assigned to {{ active_request.assigned_counselor.first_name|default:active_request.assigned_counselor.username }}{% endif %}</p>
                         </div>
+                        <div class="chat-room__header-actions">
+                            {% include 'counselor/_chat_refresh_button.html' %}
+                        </div>
                     </div>
-                    <div class="chat-room__messages" id="chat-messages">
+                    <div class="chat-room__messages" id="chat-messages" data-live-thread="{{ active_request.id }}" data-live-role="Student" data-live-grouped="true">
                         {% regroup active_request.messages.all by created_at|date:"Y-m-d" as message_groups %}
                         {% for group in message_groups %}
                             <div class="chat-day-separator">
                                 <span>{{ group.grouper|date:"M d, Y" }}</span>
                             </div>
                             {% for message in group.list %}
-                                <div class="chat-row {% if message.is_system %}chat-row--system{% elif message.sender == 'Student' %}chat-row--outgoing{% else %}chat-row--incoming{% endif %}">
+                                <div data-message-id="{{ message.id }}" data-message-date="{{ message.created_at|date:'Y-m-d' }}" class="chat-row {% if message.is_system %}chat-row--system{% elif message.sender == 'Student' %}chat-row--outgoing{% else %}chat-row--incoming{% endif %}">
                                     <div class="chat-bubble{% if message.is_system %} chat-bubble--system {{ message.system_style }}{% endif %}">
                                         <div class="chat-bubble__meta">
                                             <span>{{ message.sender }}</span>

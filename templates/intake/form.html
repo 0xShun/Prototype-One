@@ -2,96 +2,128 @@
 {% block content %}
 <div class="form-card">
     <div class="intake-intro">
-        <h2>Start a check-in</h2>
+        <h2>Start a Wellbeing Check</h2>
     </div>
     {% if checkin_standard_note %}
         <div class="soft-reminder">
-            <strong>Recommended check-in rhythm</strong>
+            <strong>Recommended Wellbeing Check rhythm</strong>
             <p>{{ checkin_standard_note }}</p>
         </div>
     {% endif %}
-    <form method="post" id="intake-form" enctype="multipart/form-data">
+    <form method="post" id="intake-form" enctype="multipart/form-data" novalidate>
         {% csrf_token %}
         <div class="intake-progress" aria-live="polite">
-            <div class="intake-progress__label"><span id="intake-step-label">Step 1 of 4</span><span id="intake-step-percent">25%</span></div>
-            <div class="intake-progress__track" role="progressbar" aria-valuemin="1" aria-valuemax="4" aria-valuenow="1" aria-label="Check-in progress"><span id="intake-progress-bar"></span></div>
+            <div class="intake-progress__label">
+                <span id="intake-step-label">Question 1 of 22</span>
+                <span id="intake-step-percent">5%</span>
+            </div>
+            <div class="intake-progress__track" role="progressbar" aria-valuemin="1" aria-valuemax="22" aria-valuenow="1" aria-label="Wellbeing Check progress">
+                <span id="intake-progress-bar"></span>
+            </div>
+            <p class="intake-progress__section" id="intake-section-label">Academic Burnout (CBI-Student Version)</p>
         </div>
         {% for title, description, fields in form.survey_blocks %}
-        <section class="intake-section" data-step="{{ forloop.counter }}">
-            <h3>{{ title }}</h3>
-            <p class="intake-section__copy">{{ description }}</p>
             {% for field in fields %}
-            <div class="intake-field likert-field">
-                {{ field.label_tag }}
-                {{ field }}
-                {{ field.errors }}
-            </div>
+            <section class="intake-section intake-question" data-question="{{ field.name }}" data-section-title="{{ title }}" hidden aria-labelledby="intake-prompt-{{ field.name }}">
+                <div class="intake-field likert-field" role="radiogroup" aria-labelledby="intake-prompt-{{ field.name }}">
+                    <h3 id="intake-prompt-{{ field.name }}" tabindex="-1">{{ field.label }}</h3>
+                    {{ field }}
+                    {{ field.errors }}
+                </div>
+            </section>
             {% endfor %}
-            {% if forloop.last %}
+        {% endfor %}
+        <section class="intake-section intake-final-details" id="intake-final-details" hidden aria-labelledby="intake-final-title">
+            <h3 id="intake-final-title" tabindex="-1">Anything else you would like to share?</h3>
+            <p class="intake-section__copy">This optional note is shared with counselors who can access your student record.</p>
+            {% comment %}
             <div class="intake-field">
                 {{ form.supporting_file.label_tag }}
                 {{ form.supporting_file }}
                 {{ form.supporting_file.errors }}
             </div>
+            {% endcomment %}
             <div class="intake-field">
                 {{ form.presenting_concern.label_tag }}
                 {{ form.presenting_concern }}
-                <div class="helptext">This note is shared with counselors who can access your student record.</div>
                 {{ form.presenting_concern.errors }}
             </div>
-            {% endif %}
         </section>
-        {% endfor %}
-        <div class="form-actions">
+        <div class="form-actions intake-form-actions">
             <button class="btn btn-secondary" type="button" id="intake-back-btn">Back</button>
-            <button class="btn btn-primary" type="button" id="intake-next-btn" disabled>Next</button>
+            <button class="btn btn-primary" type="button" id="intake-next-btn">Next</button>
             <button class="btn btn-primary" type="submit" id="intake-submit-btn" hidden>Submit</button>
         </div>
     </form>
 </div>
 <script>
     const intakeForm = document.getElementById('intake-form');
-    const intakeSections = Array.from(document.querySelectorAll('.intake-section[data-step]'));
+    const intakeQuestions = Array.from(document.querySelectorAll('.intake-question[data-question]'));
+    const finalDetails = document.getElementById('intake-final-details');
     const backButton = document.getElementById('intake-back-btn');
     const nextButton = document.getElementById('intake-next-btn');
     const submitButton = document.getElementById('intake-submit-btn');
     const stepLabel = document.getElementById('intake-step-label');
     const stepPercent = document.getElementById('intake-step-percent');
     const progressBar = document.getElementById('intake-progress-bar');
+    const progressTrack = document.querySelector('.intake-progress__track');
+    const sectionLabel = document.getElementById('intake-section-label');
     let currentStep = 0;
+    const finalStep = intakeQuestions.length;
 
     const updateStep = (stepIndex) => {
-        currentStep = stepIndex;
-        const totalSteps = intakeSections.length;
-        const percent = Math.round(((stepIndex + 1) / totalSteps) * 100);
-        intakeSections.forEach((section, index) => {
-            section.hidden = index !== stepIndex;
+        currentStep = Math.max(0, Math.min(stepIndex, finalStep));
+        const isFinalStep = currentStep === finalStep;
+        const question = intakeQuestions[currentStep];
+        const questionNumber = Math.min(currentStep + 1, intakeQuestions.length);
+        const percent = isFinalStep ? 100 : Math.round((questionNumber / intakeQuestions.length) * 100);
+
+        intakeQuestions.forEach((item, index) => {
+            item.hidden = index !== currentStep;
         });
-        stepLabel.textContent = `Step ${stepIndex + 1} of ${totalSteps}`;
+        finalDetails.hidden = !isFinalStep;
+        stepLabel.textContent = isFinalStep
+            ? 'Final details'
+            : `Question ${questionNumber} of ${intakeQuestions.length}`;
         stepPercent.textContent = `${percent}%`;
         progressBar.style.width = `${percent}%`;
-        document.querySelector('.intake-progress__track').setAttribute('aria-valuenow', String(stepIndex + 1));
-        backButton.hidden = stepIndex === 0;
-        const isLastStep = stepIndex === totalSteps - 1;
-        nextButton.hidden = false;
-        nextButton.disabled = isLastStep;
-        nextButton.setAttribute('aria-disabled', String(isLastStep));
-        nextButton.classList.toggle('btn--disabled', isLastStep);
-        submitButton.hidden = stepIndex !== totalSteps - 1;
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        progressTrack.setAttribute('aria-valuenow', String(questionNumber));
+        sectionLabel.textContent = isFinalStep ? 'Optional note for your counselor' : question.dataset.sectionTitle;
+        backButton.hidden = currentStep === 0;
+        nextButton.hidden = isFinalStep;
+        submitButton.hidden = !isFinalStep;
+        window.scrollTo({ top: 0, behavior: 'auto' });
+        const focusTarget = isFinalStep ? finalDetails.querySelector('h3') : question.querySelector('h3');
+        focusTarget?.focus({ preventScroll: true });
     };
 
-    if (intakeSections.length && backButton && nextButton && submitButton) {
-        updateStep(0);
-        backButton.addEventListener('click', () => updateStep(Math.max(0, currentStep - 1)));
-        nextButton.addEventListener('click', () => {
-            if (nextButton.disabled) {
-                return;
+    if (intakeQuestions.length && finalDetails && backButton && nextButton && submitButton) {
+        const firstQuestionWithErrors = intakeQuestions.findIndex((question) => question.querySelector('.errorlist'));
+        updateStep(firstQuestionWithErrors === -1 ? 0 : firstQuestionWithErrors);
+
+        backButton.addEventListener('click', () => updateStep(currentStep - 1));
+        nextButton.addEventListener('click', () => updateStep(currentStep + 1));
+
+        intakeForm.addEventListener('change', (event) => {
+            const changedQuestion = event.target.closest('.intake-question');
+            if (
+                changedQuestion
+                && event.target.matches('input[type="radio"]')
+                && event.target.checked
+                && intakeQuestions.indexOf(changedQuestion) === currentStep
+            ) {
+                updateStep(currentStep + 1);
             }
-            const fields = intakeSections[currentStep].querySelectorAll('input, select, textarea');
-            const valid = Array.from(fields).every((field) => field.reportValidity());
-            if (valid) {
-                updateStep(Math.min(intakeSections.length - 1, currentStep + 1));
+        });
+
+        intakeForm.addEventListener('submit', (event) => {
+            const unansweredQuestion = intakeQuestions.findIndex(
+                (question) => !question.querySelector('input[type="radio"]:checked'),
+            );
+            if (unansweredQuestion !== -1) {
+                event.preventDefault();
+                updateStep(unansweredQuestion);
+                intakeQuestions[unansweredQuestion].querySelector('input[type="radio"]')?.reportValidity();
             }
         });
     }

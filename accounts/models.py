@@ -5,14 +5,27 @@ from django.utils import timezone
 
 
 class StudentProfile(models.Model):
+    class StaffAccessStatus(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        ACTIVE = 'active', 'Active'
+        DISABLED = 'disabled', 'Disabled'
+
     user = models.OneToOneField(User, on_delete=models.CASCADE)
     program = models.CharField(max_length=100, blank=True)
     year_level = models.CharField(max_length=20, blank=True)
     age = models.PositiveSmallIntegerField(null=True, blank=True)
     section = models.CharField(max_length=50, blank=True)
     is_counselor = models.BooleanField(default=False)
+    is_support_admin = models.BooleanField(default=False)
     is_teacher = models.BooleanField(default=False)
     is_teacher_approved = models.BooleanField(default=False)
+    staff_access_status = models.CharField(
+        max_length=10,
+        choices=StaffAccessStatus.choices,
+        default=StaffAccessStatus.PENDING,
+    )
+    email_verified_at = models.DateTimeField(null=True, blank=True)
+    email_verification_sent_at = models.DateTimeField(null=True, blank=True)
     phone_number = models.CharField(max_length=30, blank=True)
 
     class Meta:

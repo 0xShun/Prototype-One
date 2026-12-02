@@ -7,11 +7,11 @@
                 <svg class="ui-icon" aria-hidden="true"><use href="#icon-info"></use></svg>
                 Your wellbeing matters
             </span>
-            <h1 id="home-hero-title">Check in with <span>yourself.</span></h1>
+            <h1 id="home-hero-title">Start a <span>Wellbeing Check.</span></h1>
             <p>A private, simple way to notice how school is feeling.</p>
             <div class="hero-actions">
                 {% if user.is_authenticated %}
-                    <a class="btn btn-primary" href="{% url 'intake:create' %}">Start a check-in</a>
+                    <a class="btn btn-primary" href="{% url 'intake:create' %}">Start a Wellbeing Check</a>
                     <a class="btn btn-secondary" href="{% url 'intake:history' %}">View progress</a>
                 {% else %}
                     <a class="btn btn-primary" href="{% url 'register' %}">Create an account</a>
@@ -51,7 +51,7 @@
     <div class="grid home-steps" aria-label="How StudentSense works">
         <article class="card home-step">
             <span class="home-card__icon">1</span>
-            <div><h3>Check in</h3><p>A few quick questions.</p></div>
+            <div><h3>Wellbeing Check</h3><p>A few quick questions.</p></div>
             <svg class="ui-icon home-step__icon" aria-hidden="true"><use href="#icon-check-in"></use></svg>
         </article>
         <article class="card home-step">

@@ -7,7 +7,11 @@
         {% if result.stress_level == 'High' %}
             <div class="result-alert">
                 <strong>Your result was flagged for prompt support follow-up.</strong>
-                <p>The counseling team was notified. If you would like help now, you can send an urgent request.</p>
+                {% if counselor_assigned %}
+                    <p>The counseling team was notified. If you need help now, contact a trusted adult or local emergency services.</p>
+                {% else %}
+                    <p>No counselor is currently assigned to your request. It will remain available for counselor review. If you need help now, contact a trusted adult or local emergency services.</p>
+                {% endif %}
                 <a class="btn btn-primary" href="{% url 'counselor:urgent_help' %}">Request urgent help</a>
             </div>
         {% endif %}
@@ -16,17 +20,17 @@
             <p>{{ result.summary }}</p>
         </div>
         <div class="result-details">
-            <h3>Check-in area scores</h3>
+            <h3>Wellbeing Check area scores</h3>
             <p>These scores summarize your answers on the 1–5 scale. They are support information, not a diagnosis.</p>
             <ul class="list-stack">
-                <li>Academic burnout: {{ result.intake_response.academic_burnout_score }}/25</li>
-                <li>Academic stress and workload: {{ result.intake_response.academic_stress_score }}/25</li>
-                <li>Social media usage: {{ result.intake_response.social_media_score }}/30</li>
-                <li>Sleep patterns and habits: {{ result.intake_response.sleep_patterns_score }}/20</li>
+                <li>Academic burnout: {{ result.intake_response.academic_burnout_score }}/{{ result.intake_response.survey_block_maxima.academic_burnout }}</li>
+                <li>Academic stress and workload: {{ result.intake_response.academic_stress_score }}/{{ result.intake_response.survey_block_maxima.academic_stress }}</li>
+                <li>Social media usage: {{ result.intake_response.social_media_score }}/{{ result.intake_response.survey_block_maxima.social_media }}</li>
+                <li>Sleep patterns and habits: {{ result.intake_response.sleep_patterns_score }}/{{ result.intake_response.survey_block_maxima.sleep_patterns }}</li>
             </ul>
         </div>
         <div class="result-model-panel">
-            <h3>Initial model support signal</h3>
+            <h3>Possible next support level</h3>
             {% if model_prediction %}
                 <span class="result-badge result-badge--{{ model_prediction.label|lower }}">{{ model_prediction.label }}</span>
                 {% if model_prediction.probabilities %}
@@ -44,10 +48,10 @@
                         {% endfor %}
                     </ul>
                 {% endif %}
-                <p class="helptext">These factors describe how the model reached its estimate. They do not prove that any factor caused burnout and do not replace your check-in result.</p>
+            {% elif model_unavailable %}
+                <p class="result-model-panel__pending">{{ model_unavailable_message }}</p>
             {% else %}
-                <p class="result-model-panel__pending">A predictive support signal will appear here when enough approved data and a trained model are available.</p>
-                <p class="helptext">Your current check-in result above is the direct support signal for this submission.</p>
+                <p class="result-model-panel__pending">{{ model_history_message }}</p>
             {% endif %}
         </div>
         <div>
@@ -62,7 +66,7 @@
             <p><a class="text-link" href="{% url 'intake:supporting_file_download' result.intake_response.id %}">Download your supporting file</a></p>
         {% endif %}
     {% else %}
-        <p>No results yet. Complete a check-in to see one here.</p>
+        <p>No results yet. Complete a Wellbeing Check to see one here.</p>
     {% endif %}
 </div>
 {% endblock %}

@@ -11,10 +11,11 @@ from django.utils import timezone
 from django.urls import reverse
 
 from recommendations.models import Recommendation
+from accounts.notifications import notify_user
 from counselor.models import ContactMessage, StudentContactRequest
 
 from .forms import IntakeResponseForm
-from .model_service import predict_support_signal
+from .constants import CURRENT_SURVEY_VERSION, LEGACY_SURVEY_VERSION
 from .models import IntakeDraft, IntakeResponse, Result
 
 
@@ -35,7 +36,10 @@ def _survey_band(score, item_count):
 
 def _generate_survey_result(intake):
     bands = {
-        'academic burnout': _survey_band(intake.academic_burnout_score, 5),
+        'academic burnout': _survey_band(
+            intake.academic_burnout_score,
+            7 if intake.survey_version >= CURRENT_SURVEY_VERSION else 5,
+        ),
         'academic stress and workload': _survey_band(intake.academic_stress_score, 5),
         'social media usage': _survey_band(intake.social_media_score, 6),
         'sleep patterns and habits': _survey_band(intake.sleep_patterns_score, 4),
@@ -83,16 +87,70 @@ def _checkin_prompt_for(user, latest=None):
         days_since = max(0, (timezone.now() - latest.created_at).days)
         return {
             'checkin_standard_note': (
-                'We recommend checking in once a week. '
-                f'You last checked in {days_since} days ago. '
+                'We recommend completing a Wellbeing Check twice a week. '
+                f'Your last Wellbeing Check was {days_since} days ago. '
                 'If your routine changes sooner, you can retake it anytime.'
             ),
         }
     return {
         'checkin_standard_note': (
-            'We recommend checking in once a week. '
-            'You can retake this anytime. Weekly check-ins are a good rhythm for tracking changes.'
+            'We recommend completing a Wellbeing Check twice a week. '
+            'You can retake this anytime. Twice-weekly Wellbeing Checks are a good rhythm for tracking changes.'
         ),
+    }
+
+
+def _next_support_model_context(results):
+    results = list(results)
+    latest_version = (
+        results[0].intake_response.survey_version
+        if results else None
+    )
+    compatible_results = []
+    for result in results:
+        if result.intake_response.survey_version != latest_version:
+            break
+        compatible_results.append(result)
+
+    history_available = len(compatible_results) >= 2
+    supported_versions = {LEGACY_SURVEY_VERSION, CURRENT_SURVEY_VERSION}
+    model_unavailable = latest_version is not None and latest_version not in supported_versions
+    model_unavailable_message = ''
+    model_prediction = None
+
+    if model_unavailable:
+        model_unavailable_message = (
+            'A next-support model is not available for this questionnaire version.'
+        )
+    elif history_available:
+        try:
+            from model_prototype.predict_multinomial_support import predict
+
+            model_prediction = predict(compatible_results)
+        except FileNotFoundError:
+            logger.info('No trained next-support model artifact is available for this questionnaire version.')
+            model_unavailable = True
+            model_unavailable_message = (
+                'A trained next-support model for this questionnaire version is not available yet.'
+            )
+        except (ImportError, OSError, ValueError):
+            logger.exception('Unable to generate the offline next-support model estimate.')
+            model_unavailable = True
+            model_unavailable_message = (
+                'A trained next-support model for this questionnaire version is not available yet.'
+            )
+
+    return {
+        'model_prediction': model_prediction,
+        'model_history_available': history_available,
+        'model_history_message': (
+            'Complete at least 2 Wellbeing Checks with this questionnaire version '
+            'to see an estimated result.'
+            if len(compatible_results) < len(results)
+            else 'Complete at least 2 Wellbeing Checks to see an estimated result'
+        ),
+        'model_unavailable': model_unavailable,
+        'model_unavailable_message': model_unavailable_message,
     }
 
 
@@ -136,14 +194,15 @@ def create_intake(request):
                     tip_text=tip_text,
                 )
             if stress_level == 'High':
-                support_note = "This student's check-in result is high and needs urgent assistance."
-                counselors = list(get_user_model().objects.filter(studentprofile__is_counselor=True))
+                support_note = "This student's Wellbeing Check result is high and needs urgent assistance."
+                counselors = list(get_user_model().objects.filter(studentprofile__is_counselor=True, is_active=True))
                 if not counselors:
                     conversation = StudentContactRequest.objects.create(
                         student=request.user,
                         message=support_note,
                         initiated_by_system=True,
                         priority=StudentContactRequest.Priority.URGENT,
+                        checkin_result=result,
                     )
                     ContactMessage.objects.create(
                         thread=conversation,
@@ -173,28 +232,34 @@ def create_intake(request):
                     conversation.status = StudentContactRequest.Status.OPEN
                     conversation.is_general_chat = True
                     conversation.dashboard_reviewed_at = None
-                    conversation.save(update_fields=['priority', 'status', 'is_general_chat', 'dashboard_reviewed_at', 'updated_at'])
+                    conversation.checkin_result = result
+                    conversation.save(update_fields=['priority', 'status', 'is_general_chat', 'dashboard_reviewed_at', 'checkin_result', 'updated_at'])
                     ContactMessage.objects.create(
                         thread=conversation,
                         sender=ContactMessage.Sender.SYSTEM,
                         body=support_note,
                     )
-                    from accounts.notifications import notify_user
-
                     notify_user(
                         counselor,
                         kind='Urgent help',
-                        title='Urgent student check-in',
-                        body=f'{request.user.get_full_name() or request.user.username} has a high check-in result.',
+                        title='Urgent student Wellbeing Check',
+                        body=f'{request.user.get_full_name() or request.user.username} has a high Wellbeing Check result.',
                         target_url=reverse('counselor:dashboard'),
                     )
-                    notify_user(
-                        request.user,
-                        kind='Urgent help',
-                        title='Urgent support follow-up',
-                        body='Your check-in was flagged for urgent support follow-up.',
-                        target_url=reverse('counselor:messages_home'),
-                    )
+                notify_user(
+                    request.user,
+                    kind='Urgent help',
+                    title='Urgent support follow-up',
+                    body=(
+                        'Your Wellbeing Check was flagged for urgent support follow-up.'
+                        if counselors else
+                        'Your Wellbeing Check was flagged for urgent support. No counselor is currently available; your request is awaiting review.'
+                    ),
+                    target_url=(
+                        reverse('counselor:messages_home') if counselors else
+                        f'{reverse("counselor:contact_request")}?request_id={conversation.pk}'
+                    ),
+                )
             return redirect('intake:result')
     else:
         draft = IntakeDraft.objects.filter(student=request.user).order_by('-updated_at').first()
@@ -207,19 +272,24 @@ def create_intake(request):
 
 @login_required
 def result_view(request):
-    latest = (
+    results = list(
         Result.objects.filter(intake_response__student=request.user, archived_at__isnull=True)
         .select_related('intake_response')
-        .prefetch_related('recommendations')
         .order_by('-created_at')
-        .first()
     )
-    recommendations = Recommendation.objects.filter(result=latest).all() if latest else []
-    return render(request, 'intake/result.html', {
+    latest = results[0] if results else None
+    recommendations = latest.recommendations.all() if latest else []
+    counselor_assigned = (
+        latest.support_requests.filter(assigned_counselor__isnull=False).exists()
+        if latest else False
+    )
+    context = {
         'result': latest,
         'recommendations': recommendations,
-        'model_prediction': predict_support_signal(latest.intake_response) if latest else None,
-    })
+        'counselor_assigned': counselor_assigned,
+    }
+    context.update(_next_support_model_context(results))
+    return render(request, 'intake/result.html', context)
 
 
 @login_required
@@ -254,16 +324,25 @@ def _analytics_context_for_user(user):
     latest = results[0] if results else None
     previous = results[1] if len(results) > 1 else None
     factor_definitions = [
-        ('Academic burnout', 'academic_burnout_score', 25),
-        ('Academic stress and workload', 'academic_stress_score', 25),
-        ('Social media usage', 'social_media_score', 30),
-        ('Sleep patterns and habits', 'sleep_patterns_score', 20),
+        ('Academic burnout', 'academic_burnout_score', 'academic_burnout'),
+        ('Academic stress and workload', 'academic_stress_score', 'academic_stress'),
+        ('Social media usage', 'social_media_score', 'social_media'),
+        ('Sleep patterns and habits', 'sleep_patterns_score', 'sleep_patterns'),
     ]
     factors = []
     if latest:
-        for label, attribute, maximum in factor_definitions:
+        maxima = latest.intake_response.survey_block_maxima
+        same_version_as_previous = (
+            previous is not None
+            and previous.intake_response.survey_version == latest.intake_response.survey_version
+        )
+        for label, attribute, maximum_key in factor_definitions:
+            maximum = maxima[maximum_key]
             score = getattr(latest.intake_response, attribute)
-            previous_score = getattr(previous.intake_response, attribute) if previous else None
+            previous_score = (
+                getattr(previous.intake_response, attribute)
+                if same_version_as_previous else None
+            )
             factors.append({
                 'label': label,
                 'score': score,
@@ -271,26 +350,13 @@ def _analytics_context_for_user(user):
                 'percent': round(score / maximum * 100),
                 'change': score - previous_score if previous_score is not None else None,
             })
-    model_prediction = None
-    model_history_available = len(results) >= 2
-    model_unavailable = False
-    if model_history_available:
-        try:
-            from model_prototype.predict_multinomial_support import predict as predict_multinomial_support
-
-            model_prediction = predict_multinomial_support(results)
-        except (FileNotFoundError, ImportError, OSError, ValueError):
-            logger.exception('Unable to generate the offline analytics model estimate.')
-            model_unavailable = True
     return {
         'latest': latest,
         'previous': previous,
         'factors': factors,
         'checkin_count': len(results),
         'results': list(reversed(results[:6])),
-        'model_prediction': model_prediction,
-        'model_history_available': model_history_available,
-        'model_unavailable': model_unavailable,
+        **_next_support_model_context(results),
     }
 
 

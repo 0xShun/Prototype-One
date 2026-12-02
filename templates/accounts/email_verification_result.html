@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="auth-card">
+    {% if result == 'verified_student' %}
+        <h2>Email verified</h2>
+        <p>Your email is verified. You can now sign in.</p>
+        <a class="btn btn-primary" href="{% url 'login' %}">Go to sign in</a>
+    {% elif result == 'verified_staff' %}
+        <h2>Email verified</h2>
+        <p>Your email is verified. Your account is waiting for counselor administrator approval.</p>
+        <a class="btn btn-secondary" href="{% url 'login' %}">Go to sign in</a>
+    {% elif result == 'already_verified' %}
+        <h2>Email already verified</h2>
+        <p>This email address has already been verified. You can sign in if your account is active.</p>
+        <a class="btn btn-primary" href="{% url 'login' %}">Go to sign in</a>
+    {% else %}
+        <h2>{% if result == 'expired' %}Verification link expired{% else %}Verification link is invalid{% endif %}</h2>
+        <p>Request a new verification link to continue.</p>
+        <a class="btn btn-primary" href="{% url 'resend_verification' %}">Request a new link</a>
+    {% endif %}
+</div>
+{% endblock %}

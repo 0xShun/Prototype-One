@@ -2,10 +2,10 @@ from django.db import migrations
 
 
 OLD_HIGH_RESULT_MESSAGE = (
-    'StudentSense flagged this check-in for prompt counselor review based on its provisional survey support band. '
+    'StudentSense flagged this Wellbeing Check for prompt counselor review based on its provisional survey support band. '
     'This is a screening prompt, not a diagnosis or emergency assessment.'
 )
-NEW_HIGH_RESULT_MESSAGE = "This student's check-in result is high and needs urgent assistance."
+NEW_HIGH_RESULT_MESSAGE = "This student's Wellbeing Check result is high and needs urgent assistance."
 
 
 def update_high_result_messages(apps, schema_editor):

@@ -2,7 +2,7 @@
   var bar = document.querySelector('[data-filter-bar]');
   if (!bar) return;
   var scope = bar.closest('.support-page');
-  var rows = scope.querySelectorAll('tbody tr');
+  var rows = scope.querySelectorAll('tbody tr, [data-filter-item]');
   var empty = scope.querySelector('.filter-empty');
   var controls = bar.querySelectorAll('[data-filter]');
 
@@ -22,7 +22,7 @@
       if (ok) shown++;
     });
     scope.querySelectorAll('[data-section]').forEach(function (section) {
-      var sectionRows = section.querySelectorAll('tbody tr');
+      var sectionRows = section.querySelectorAll('tbody tr, [data-filter-item]');
       var anyVisible = !sectionRows.length || Array.prototype.some.call(sectionRows, function (r) { return !r.hidden; });
       var filtering = Object.keys(active).some(function (k) { return active[k]; });
       var wrongSection = active.section && section.dataset.section !== active.section;

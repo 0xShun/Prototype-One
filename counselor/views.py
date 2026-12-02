@@ -7,14 +7,16 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.contrib.messages import get_messages
-from django.http import HttpResponseBadRequest, HttpResponseForbidden
+from django.http import HttpResponseBadRequest, HttpResponseForbidden, JsonResponse
 from django.db import transaction
-from django.db.models import Count, Prefetch, Q
+from django.db.models import Count, Exists, F, OuterRef, Prefetch, Q
 from django.utils import timezone
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.template.loader import render_to_string
+from django.views.decorators.http import require_POST
 from django.utils.dateparse import parse_datetime
-from django.utils.dateparse import parse_date
+from django.utils.dateparse import parse_date, parse_time
 
 from accounts.models import StudentProfile
 from intake.models import IntakeResponse, Result
@@ -32,6 +34,7 @@ from .forms import (
 )
 from .models import (
     AppointmentBooking,
+    AvailabilityException,
     CounselorAvailability,
     CounselorNote,
     CounselorUnavailableTime,
@@ -39,7 +42,7 @@ from .models import (
     StudentContactRequest,
     TeacherReferral,
 )
-from accounts.notifications import notify_user, notify_users
+from accounts.notifications import notify_user, notify_users, send_push_notification
 from accounts.models import UserNotification
 
 
@@ -78,7 +81,15 @@ def dashboard(request):
         .prefetch_related(
             Prefetch(
                 'user__intakes',
-                queryset=IntakeResponse.objects.select_related('result').order_by('-date_submitted'),
+                queryset=IntakeResponse.objects.select_related('result').annotate(
+                    has_unreviewed_urgent=Exists(
+                        StudentContactRequest.objects.filter(
+                            checkin_result_id=OuterRef('result__id'),
+                            priority=StudentContactRequest.Priority.URGENT,
+                            dashboard_reviewed_at__isnull=True,
+                        ).exclude(status=StudentContactRequest.Status.CLOSED)
+                    ),
+                ).order_by('-date_submitted', '-id'),
             )
             ,
             Prefetch(
@@ -86,7 +97,7 @@ def dashboard(request):
                 queryset=TeacherReferral.objects.select_related('teacher').filter(status=TeacherReferral.Status.NEW),
             )
         )
-        .filter(is_counselor=False)
+        .filter(is_counselor=False, is_teacher=False)
         .exclude(user=request.user)
         .annotate(referral_count=Count('user__teacher_referrals'))
     )
@@ -98,11 +109,12 @@ def dashboard(request):
         latest_result = getattr(latest_intake, 'result', None) if latest_intake else None
         if latest_result and latest_result.archived_at:
             latest_result = None
-        if latest_result and latest_result.stress_level in ['Moderate', 'High']:
+        if latest_result and not latest_result.support_reviewed_at and latest_result.stress_level in ['Moderate', 'High']:
             students_with_stress.append({
                 'user': user,
                 'profile': profile,
                 'latest_result': latest_result,
+                'has_unreviewed_urgent': latest_intake.has_unreviewed_urgent,
             })
     
     # Sort by stress level (High first) then by date
@@ -145,6 +157,17 @@ def dashboard(request):
         request for request in visible_requests
         if request.priority == StudentContactRequest.Priority.URGENT
     ]
+    visible_linked_result_ids = {item.checkin_result_id for item in urgent_requests if item.checkin_result_id}
+    students_with_stress = [
+        item for item in students_with_stress
+        if item['latest_result'].stress_level != 'High'
+        or not item['has_unreviewed_urgent']
+        or item['latest_result'].id in visible_linked_result_ids
+    ]
+    urgent_results = [
+        item for item in students_with_stress
+        if item['latest_result'].stress_level == 'High' and not item['has_unreviewed_urgent']
+    ]
     referrals = [
         referral
         for profile in profiles
@@ -157,30 +180,70 @@ def dashboard(request):
         'contact_requests': routine_requests,
         'assigned_requests': assigned_requests,
         'urgent_requests': urgent_requests,
+        'urgent_results': urgent_results,
         'teacher_referrals': referrals,
     })
 
 
 @counselor_required
+@transaction.atomic
 def teacher_approvals(request):
+    if not request.user.studentprofile.is_support_admin:
+        return HttpResponseForbidden('Only the counselor administrator can manage staff accounts.')
     if request.method == 'POST':
-        teacher = get_object_or_404(
-            get_user_model().objects.filter(studentprofile__is_teacher=True),
-            id=request.POST.get('teacher_id'),
+        staff_member = get_object_or_404(
+            get_user_model().objects.select_for_update().filter(
+                Q(studentprofile__is_teacher=True) | Q(studentprofile__is_counselor=True),
+                studentprofile__is_support_admin=False,
+            ),
+            id=request.POST.get('staff_id'),
         )
         status = request.POST.get('status')
         if status not in {'active', 'disabled'}:
-            messages.error(request, 'Choose a valid teacher status.')
+            messages.error(request, 'Choose a valid staff status.')
         else:
-            teacher.studentprofile.is_teacher_approved = status == 'active'
-            teacher.studentprofile.save(update_fields=['is_teacher_approved'])
-            messages.success(request, f'{teacher.username} is now {status}.')
+            profile = staff_member.studentprofile
+            if status == 'active' and profile.email_verified_at is None:
+                messages.error(request, 'This staff member must verify their email before approval.')
+                return redirect('counselor:teacher_approvals')
+            profile.staff_access_status = status
+            profile_fields = ['staff_access_status']
+            if staff_member.studentprofile.is_teacher:
+                profile.is_teacher_approved = status == 'active'
+                profile_fields.append('is_teacher_approved')
+            profile.save(update_fields=profile_fields)
+            staff_member.is_active = status == 'active'
+            staff_member.save(update_fields=['is_active'])
+            messages.success(request, f'{staff_member.username} is now {status}.')
         return redirect('counselor:teacher_approvals')
 
-    teachers = get_user_model().objects.filter(
-        studentprofile__is_teacher=True,
-    ).select_related('studentprofile').order_by('username')
-    return render(request, 'counselor/teacher_approvals.html', {'teachers': teachers})
+    staff = list(get_user_model().objects.filter(
+        Q(studentprofile__is_teacher=True) | Q(studentprofile__is_counselor=True),
+        studentprofile__is_support_admin=False,
+    ).select_related('studentprofile').order_by('username'))
+    for member in staff:
+        member.email_is_verified = member.studentprofile.email_verified_at is not None
+        if member.is_active:
+            member.staff_approval_status = 'active'
+        elif member.studentprofile.staff_access_status == 'disabled':
+            member.staff_approval_status = 'disabled'
+        else:
+            member.staff_approval_status = 'pending'
+    status_order = {'pending': 0, 'active': 1, 'disabled': 2}
+    staff.sort(key=lambda member: (
+        status_order.get(member.staff_approval_status, 0),
+        member.username.casefold(),
+    ))
+    status_counts = {
+        status: sum(member.staff_approval_status == status for member in staff)
+        for status in status_order
+    }
+    return render(request, 'counselor/teacher_approvals.html', {
+        'staff': staff,
+        'pending_count': status_counts['pending'],
+        'active_count': status_counts['active'],
+        'disabled_count': status_counts['disabled'],
+    })
 
 
 @counselor_required
@@ -320,7 +383,7 @@ def messages_home(request):
         .order_by('-updated_at')
     )
     counselors = get_user_model().objects.filter(
-        studentprofile__is_counselor=True,
+        studentprofile__is_counselor=True, is_active=True,
     ).select_related('studentprofile').order_by('last_name', 'first_name', 'username')
     conversation_by_counselor = {
         conversation.assigned_counselor_id: conversation for conversation in conversations
@@ -344,13 +407,88 @@ def messages_home(request):
     })
 
 
+@require_POST
+def message_updates(request):
+    if not request.user.is_authenticated:
+        return JsonResponse({'error': 'Session expired. Please sign in again.'}, status=401)
+    profile = getattr(request.user, 'studentprofile', None)
+    if not profile:
+        return JsonResponse({'error': 'A user profile is required.'}, status=403)
+    payload = {}
+    thread_id = request.POST.get('thread', '')
+    if thread_id:
+        after_value = request.POST.get('after', '')
+        if (not thread_id.isascii() or not thread_id.isdecimal() or len(thread_id) > 19
+                or not after_value.isascii() or not after_value.isdecimal() or len(after_value) > 19
+                or int(thread_id) > 9223372036854775807):
+            return JsonResponse({'error': 'Invalid message cursor.'}, status=400)
+        if profile.is_counselor:
+            threads = StudentContactRequest.objects.filter(
+                Q(assigned_counselor=request.user) | Q(assigned_counselor__isnull=True)
+            )
+            incoming = ContactMessage.Sender.STUDENT
+        elif not profile.is_teacher:
+            threads = StudentContactRequest.objects.filter(student=request.user)
+            incoming = ContactMessage.Sender.COUNSELOR
+        else:
+            return JsonResponse({'error': 'Conversation access denied.'}, status=403)
+        thread = threads.filter(pk=int(thread_id)).first()
+        if not thread:
+            return JsonResponse({'error': 'Conversation access denied.'}, status=403)
+        after = int(after_value)
+        if after > 9223372036854775807:
+            return JsonResponse({'error': 'Invalid message cursor.'}, status=400)
+        new_messages = list(thread.messages.filter(pk__gt=after).order_by('pk')[:100])
+        last_id = new_messages[-1].pk if new_messages else after
+        if not profile.is_counselor or thread.assigned_counselor_id == request.user.pk:
+            thread.messages.filter(sender=incoming, read_at__isnull=True, pk__lte=last_id).update(read_at=timezone.now())
+        payload['messages'] = [{
+            'id': message.pk,
+            'sender': message.sender,
+            'body': message.body,
+            'date': timezone.localtime(message.created_at).strftime('%Y-%m-%d'),
+            'date_label': timezone.localtime(message.created_at).strftime('%b %d, %Y'),
+            'time': timezone.localtime(message.created_at).strftime('%b %d, %Y %I:%M %p').replace(' 0', ' '),
+            'short_time': timezone.localtime(message.created_at).strftime('%I:%M %p').lstrip('0'),
+            'system_style': message.system_style,
+        } for message in new_messages]
+    if request.POST.get('list') == '1':
+        if profile.is_teacher:
+            return JsonResponse({'error': 'Message access denied.'}, status=403)
+        search = request.POST.get('q', '').strip()
+        if profile.is_counselor:
+            conversations = StudentContactRequest.objects.filter(assigned_counselor=request.user, is_general_chat=True)
+            people = get_user_model().objects.filter(studentprofile__is_counselor=False, studentprofile__is_teacher=False)
+            key = 'student_id'
+        else:
+            conversations = StudentContactRequest.objects.filter(student=request.user, assigned_counselor__isnull=False, is_general_chat=True)
+            people = get_user_model().objects.filter(studentprofile__is_counselor=True, is_active=True)
+            key = 'assigned_counselor_id'
+        conversations = conversations.prefetch_related('messages').order_by('-updated_at')
+        by_person = {getattr(item, key): item for item in conversations}
+        people = people.select_related('studentprofile').order_by('last_name', 'first_name', 'username')
+        if search:
+            people = people.filter(Q(first_name__icontains=search) | Q(last_name__icontains=search) | Q(username__icontains=search))
+        payload['list_html'] = render_to_string('counselor/_message_participants.html', {
+            'message_participants': [{'person': person, 'conversation': by_person.get(person.pk)} for person in people],
+            'is_counselor': profile.is_counselor,
+        }, request=request)
+    payload['unread'] = ContactMessage.objects.filter(read_at__isnull=True).filter(
+        Q(sender=ContactMessage.Sender.COUNSELOR, thread__student=request.user)
+        | Q(sender=ContactMessage.Sender.STUDENT, thread__assigned_counselor=request.user)
+    ).count()
+    response = JsonResponse(payload)
+    response['Cache-Control'] = 'no-store'
+    return response
+
+
 @login_required
 def start_student_conversation(request, counselor_id):
     profile = getattr(request.user, 'studentprofile', None)
     if profile and (profile.is_counselor or profile.is_teacher):
         return HttpResponseForbidden('Only student accounts can start counselor conversations.')
     counselor = get_object_or_404(
-        get_user_model().objects.filter(studentprofile__is_counselor=True),
+        get_user_model().objects.filter(studentprofile__is_counselor=True, is_active=True),
         id=counselor_id,
     )
     conversation, _ = _get_or_create_conversation(request.user, counselor)
@@ -363,7 +501,7 @@ def student_conversation(request, counselor_id):
     if profile and (profile.is_counselor or profile.is_teacher):
         return HttpResponseForbidden('Only student accounts can use counselor conversations.')
     counselor = get_object_or_404(
-        get_user_model().objects.filter(studentprofile__is_counselor=True),
+        get_user_model().objects.filter(studentprofile__is_counselor=True, is_active=True),
         id=counselor_id,
     )
     conversation, _ = _get_or_create_conversation(request.user, counselor)
@@ -384,7 +522,7 @@ def student_conversation(request, counselor_id):
                 body='The student marked this conversation as urgent and needs urgent assistance.',
             )
             notify_users(
-                get_user_model().objects.filter(studentprofile__is_counselor=True),
+                get_user_model().objects.filter(studentprofile__is_counselor=True, is_active=True),
                 kind=UserNotification.Kind.URGENT_HELP,
                 title='Urgent student conversation',
                 body=f'{request.user.get_full_name() or request.user.username} marked a conversation as urgent.',
@@ -559,6 +697,7 @@ def claim_contact_request(request, request_id):
         contact_request.assigned_counselor = request.user
         contact_request.dashboard_reviewed_at = timezone.now()
         contact_request.save(update_fields=['assigned_counselor', 'dashboard_reviewed_at', 'updated_at'])
+        _review_linked_checkin(contact_request, request.user)
     messages.success(request, 'This request is now assigned to you.')
     return redirect('counselor:contact_request_detail', request_id=contact_request.id)
 
@@ -567,14 +706,58 @@ def claim_contact_request(request, request_id):
 def open_support_conversation(request, request_id):
     if request.method != 'POST':
         return HttpResponseForbidden('Opening a support conversation requires a POST request.')
-    contact_request = get_object_or_404(
-        StudentContactRequest,
-        id=request_id,
-        assigned_counselor=request.user,
-    )
-    contact_request.dashboard_reviewed_at = timezone.now()
-    contact_request.save(update_fields=['dashboard_reviewed_at', 'updated_at'])
+    with transaction.atomic():
+        contact_request = get_object_or_404(
+            StudentContactRequest.objects.select_for_update(),
+            id=request_id,
+            assigned_counselor=request.user,
+        )
+        contact_request.dashboard_reviewed_at = timezone.now()
+        contact_request.save(update_fields=['dashboard_reviewed_at', 'updated_at'])
+        _review_linked_checkin(contact_request, request.user)
     return redirect('counselor:contact_request_detail', request_id=contact_request.id)
+
+
+def _review_linked_checkin(contact_request, counselor):
+    if contact_request.checkin_result_id:
+        Result.objects.filter(
+            id=contact_request.checkin_result_id,
+            intake_response__student=contact_request.student,
+            support_reviewed_at__isnull=True,
+        ).update(support_reviewed_at=timezone.now(), support_reviewed_by=counselor)
+
+
+@counselor_required
+def review_support_result(request, result_id):
+    if request.method != 'POST':
+        return HttpResponseForbidden('Reviewing a result requires a POST request.')
+    with transaction.atomic():
+        result = get_object_or_404(
+            Result.objects.select_for_update().select_related('intake_response__student'),
+            id=result_id, archived_at__isnull=True,
+            stress_level__in=['High', 'Moderate'],
+            intake_response__student__studentprofile__is_teacher=False,
+            intake_response__student__studentprofile__is_counselor=False,
+        )
+        student = result.intake_response.student
+        latest = IntakeResponse.objects.filter(student=student).order_by('-date_submitted', '-id').first()
+        if latest.id != result.intake_response_id or result.support_reviewed_at:
+            messages.info(request, 'This result has already been reviewed or is no longer the latest Wellbeing Check.')
+            return redirect('counselor:dashboard')
+        if result.stress_level == 'High' and StudentContactRequest.objects.filter(
+            checkin_result=result,
+            priority=StudentContactRequest.Priority.URGENT,
+            dashboard_reviewed_at__isnull=True,
+        ).exclude(status=StudentContactRequest.Status.CLOSED).exists():
+            return HttpResponseForbidden('Open the assigned urgent request to review this result.')
+        result.support_reviewed_at = timezone.now()
+        result.support_reviewed_by = request.user
+        result.save(update_fields=['support_reviewed_at', 'support_reviewed_by'])
+        if result.stress_level == 'High':
+            _get_or_create_conversation(student, request.user)
+            return redirect('counselor:counselor_conversation', student_id=student.id)
+    messages.success(request, 'The elevated result was marked reviewed. It remains in the student’s history.')
+    return redirect('counselor:dashboard')
 
 
 @counselor_required
@@ -739,7 +922,7 @@ def general_chats(request):
         return HttpResponseForbidden('Only student accounts can use general chats.')
 
     counselors = get_user_model().objects.filter(
-        studentprofile__is_counselor=True,
+        studentprofile__is_counselor=True, is_active=True,
     ).select_related('studentprofile').order_by('last_name', 'first_name', 'username')
     if request.method == 'POST':
         counselor_id = request.POST.get('counselor_id')
@@ -863,22 +1046,22 @@ def teacher_referral(request):
             referral = form.save(commit=False)
             referral.teacher = request.user
             referral.save()
-        notify_user(
-            referral.student,
-            kind=UserNotification.Kind.REFERRAL,
-            title='Your teacher referred you to student support',
-            body='A teacher referred you to the counseling team. The referral reason is shared privately with counselors.',
-            target_url=reverse('counselor:contact_request'),
-        )
-        notify_users(
-            get_user_model().objects.filter(studentprofile__is_counselor=True),
-            kind=UserNotification.Kind.REFERRAL,
-            title='New teacher referral',
-            body=f'A teacher referred {referral.student.get_full_name() or referral.student.username}.',
-            target_url=reverse('counselor:dashboard'),
-        )
-        messages.success(request, 'Referral sent to the counseling team.')
-        return redirect('counselor:teacher_referral')
+            notify_user(
+                referral.student,
+                kind=UserNotification.Kind.REFERRAL,
+                title='Your teacher referred you to student support',
+                body='A teacher referred you to the counseling team. The referral reason is shared privately with counselors.',
+                target_url=reverse('counselor:contact_request'),
+            )
+            notify_users(
+                get_user_model().objects.filter(studentprofile__is_counselor=True, is_active=True),
+                kind=UserNotification.Kind.REFERRAL,
+                title='New teacher referral',
+                body=f'A teacher referred {referral.student.get_full_name() or referral.student.username}.',
+                target_url=reverse('counselor:dashboard'),
+            )
+            messages.success(request, 'Referral sent to the counseling team.')
+            return redirect('counselor:teacher_referral')
     else:
         form = TeacherReferralForm()
     referrals = TeacherReferral.objects.filter(teacher=request.user).select_related('student')
@@ -902,7 +1085,7 @@ def teacher_directory(request):
     profile = getattr(request.user, 'studentprofile', None)
     if profile and profile.is_teacher:
         counselors = get_user_model().objects.filter(
-            studentprofile__is_counselor=True,
+            studentprofile__is_counselor=True, is_active=True,
         ).select_related('studentprofile').order_by('last_name', 'first_name')
         return render(
             request,
@@ -936,7 +1119,7 @@ def _legacy_urgent_help(request):
             contact.save()
             ContactMessage.objects.create(thread=contact, sender=ContactMessage.Sender.STUDENT, body=contact.message)
             notify_users(
-                get_user_model().objects.filter(studentprofile__is_counselor=True),
+                get_user_model().objects.filter(studentprofile__is_counselor=True, is_active=True),
                 kind=UserNotification.Kind.URGENT_HELP,
                 title='Urgent student support request',
                 body=f'{request.user.get_full_name() or request.user.username} requested urgent help.',
@@ -958,13 +1141,15 @@ def _legacy_urgent_help(request):
 
 def _available_slots(start_date, days=30, counselor_id=None):
     now = timezone.localtime()
-    rules = CounselorAvailability.objects.filter(is_active=True).select_related('counselor', 'counselor__studentprofile')
+    rules = CounselorAvailability.objects.filter(is_active=True, counselor__is_active=True).select_related('counselor', 'counselor__studentprofile')
     if counselor_id:
         rules = rules.filter(counselor_id=counselor_id)
     slots = []
     for day_offset in range(days):
         day = start_date + timedelta(days=day_offset)
         for rule in rules.filter(weekday=day.weekday()):
+            if rule.exceptions.filter(date=day).exists():
+                continue
             if day < rule.effective_from or (rule.effective_until and day > rule.effective_until):
                 continue
             starts_at = timezone.make_aware(datetime.combine(day, rule.start_time), timezone.get_current_timezone())
@@ -977,6 +1162,11 @@ def _available_slots(start_date, days=30, counselor_id=None):
                 continue
             slots.append({'availability': rule, 'counselor': rule.counselor, 'starts_at': starts_at, 'ends_at': ends_at})
     return slots
+
+
+def _lock_counselor_schedule(counselor_id):
+    # SQLite does not implement SELECT FOR UPDATE; a write also serializes schedule changes there.
+    get_user_model().objects.filter(pk=counselor_id).update(is_active=F('is_active'))
 
 
 def _calendar_selection(request):
@@ -1019,31 +1209,47 @@ def counselor_availability(request):
         return HttpResponseBadRequest(str(exc))
     availability_form = CounselorAvailabilityForm(request.POST or None, counselor=request.user, prefix='availability')
     unavailable_form = CounselorUnavailableTimeForm(request.POST or None, prefix='unavailable')
-    if request.method == 'POST' and 'save_availability' in request.POST and availability_form.is_valid():
-        rule = availability_form.save(commit=False)
-        if rule.effective_from <= timezone.localdate():
-            availability_form.add_error('effective_from', 'Choose a future calendar date.')
-        else:
-            rule.effective_until = rule.effective_from
-            rule.counselor = request.user
-            rule.save()
-            messages.success(request, 'One-time availability saved.')
-            return redirect(f'{reverse("counselor:availability")}?month={rule.effective_from:%Y-%m}&date={rule.effective_from:%Y-%m-%d}')
-    if request.method == 'POST' and 'save_unavailable' in request.POST and unavailable_form.is_valid():
-        period = unavailable_form.save(commit=False)
-        period.counselor = request.user
-        period.starts_at = timezone.make_aware(period.starts_at) if timezone.is_naive(period.starts_at) else period.starts_at
-        period.ends_at = timezone.make_aware(period.ends_at) if timezone.is_naive(period.ends_at) else period.ends_at
-        conflict = AppointmentBooking.objects.filter(counselor=request.user, status=AppointmentBooking.Status.BOOKED, starts_at__lt=period.ends_at, ends_at__gt=period.starts_at).exists()
-        if conflict:
-            unavailable_form.add_error(None, 'This unavailable period overlaps a booked student appointment.')
-        else:
-            period.save()
-            messages.success(request, 'Unavailable time saved.')
-            return redirect('counselor:availability')
+    if request.method == 'POST' and 'save_availability' in request.POST:
+        with transaction.atomic():
+            _lock_counselor_schedule(request.user.pk)
+            if availability_form.is_valid():
+                rule = availability_form.save(commit=False)
+                if rule.effective_from <= timezone.localdate():
+                    availability_form.add_error('effective_from', 'Choose a future calendar date.')
+                else:
+                    starts = timezone.make_aware(datetime.combine(rule.effective_from, rule.start_time), timezone.get_current_timezone())
+                    ends = timezone.make_aware(datetime.combine(rule.effective_from, rule.end_time), timezone.get_current_timezone())
+                    if (AppointmentBooking.objects.filter(counselor=request.user, status=AppointmentBooking.Status.BOOKED,
+                            starts_at__lt=ends, ends_at__gt=starts).exists()
+                            or CounselorUnavailableTime.objects.filter(counselor=request.user, starts_at__lt=ends, ends_at__gt=starts).exists()):
+                        availability_form.add_error(None, 'This time overlaps an appointment or unavailable period.')
+                    else:
+                        rule.effective_until = rule.effective_from
+                        rule.counselor = request.user
+                        rule.save()
+                        messages.success(request, 'One-time availability saved.')
+                        return redirect(f'{reverse("counselor:availability")}?month={rule.effective_from:%Y-%m}&date={rule.effective_from:%Y-%m-%d}')
+    if request.method == 'POST' and 'save_unavailable' in request.POST:
+        with transaction.atomic():
+            _lock_counselor_schedule(request.user.pk)
+            if unavailable_form.is_valid():
+                period = unavailable_form.save(commit=False)
+                period.counselor = request.user
+                period.starts_at = timezone.make_aware(period.starts_at) if timezone.is_naive(period.starts_at) else period.starts_at
+                period.ends_at = timezone.make_aware(period.ends_at) if timezone.is_naive(period.ends_at) else period.ends_at
+                conflict = AppointmentBooking.objects.filter(counselor=request.user, status=AppointmentBooking.Status.BOOKED, starts_at__lt=period.ends_at, ends_at__gt=period.starts_at).exists()
+                if conflict:
+                    unavailable_form.add_error(None, 'This unavailable period overlaps a booked student appointment.')
+                else:
+                    period.save()
+                    messages.success(request, 'Unavailable time saved.')
+                    return redirect('counselor:availability')
     today = calendar_context['today']
     calendar_days = []
     rules = list(CounselorAvailability.objects.filter(counselor=request.user, is_active=True))
+    exceptions = set(AvailabilityException.objects.filter(
+        availability__counselor=request.user, date__in=calendar_context['dates'],
+    ).values_list('availability_id', 'date'))
     month_start = timezone.make_aware(datetime.combine(calendar_context['dates'][0], datetime.min.time()), timezone.get_current_timezone())
     month_end = timezone.make_aware(datetime.combine(calendar_context['dates'][-1] + timedelta(days=1), datetime.min.time()), timezone.get_current_timezone())
     unavailable_periods = list(
@@ -1059,7 +1265,7 @@ def counselor_availability(request):
             status=AppointmentBooking.Status.BOOKED,
             starts_at__lt=month_end,
             ends_at__gt=month_start,
-        ).select_related('student').order_by('starts_at')
+        ).select_related('student', 'availability').order_by('starts_at')
     )
 
     for day in calendar_context['dates']:
@@ -1083,11 +1289,15 @@ def counselor_availability(request):
                     'starts_at': booking_start,
                     'label': f'{booking_start.strftime("%I:%M %p").lstrip("0")} to {booking_end.strftime("%I:%M %p").lstrip("0")}',
                     'detail': booking.student.get_full_name() or booking.student.username,
+                    'rule_id': booking.availability_id,
+                    'editable': booking.starts_at > timezone.now() and booking.availability.is_active,
                 })
         for rule in rules:
             if day <= today:
                 continue
             if day.weekday() != rule.weekday:
+                continue
+            if (rule.id, day) in exceptions:
                 continue
             if day < rule.effective_from or (rule.effective_until and day > rule.effective_until):
                 continue
@@ -1104,6 +1314,8 @@ def counselor_availability(request):
                 'starts_at': starts_at,
                 'label': f'{rule.start_time.strftime("%I:%M %p").lstrip("0")} to {rule.end_time.strftime("%I:%M %p").lstrip("0")}',
                 'detail': 'Available',
+                'rule_id': rule.id,
+                'editable': True,
             })
         events.sort(key=lambda event: event['starts_at'])
         calendar_days.append({
@@ -1131,12 +1343,136 @@ def counselor_availability(request):
 
 
 @counselor_required
+def availability_occurrence(request, rule_id):
+    raw_date = request.POST.get('date', '') if request.method == 'POST' else request.GET.get('date', '')
+    try:
+        day = parse_date(raw_date)
+    except ValueError:
+        day = None
+    if not day:
+        return HttpResponseBadRequest('Choose a valid calendar date.')
+    calendar_url = f'{reverse("counselor:availability")}?month={day:%Y-%m}&date={day:%Y-%m-%d}'
+    if request.method not in ('GET', 'POST'):
+        return HttpResponseForbidden('This action requires a GET or POST request.')
+
+    with transaction.atomic():
+        _lock_counselor_schedule(request.user.pk)
+        rule = get_object_or_404(CounselorAvailability.objects.select_for_update(), pk=rule_id, counselor=request.user, is_active=True)
+        if (day < timezone.localdate() or day.weekday() != rule.weekday or day < rule.effective_from
+                or (rule.effective_until and day > rule.effective_until)
+                or AvailabilityException.objects.filter(availability=rule, date=day).exists()):
+            messages.error(request, 'This availability is no longer editable.')
+            return redirect(calendar_url)
+        original_start = timezone.make_aware(datetime.combine(day, rule.start_time), timezone.get_current_timezone())
+        original_end = timezone.make_aware(datetime.combine(day, rule.end_time), timezone.get_current_timezone())
+        if original_start <= timezone.now():
+            messages.error(request, 'Only appointments that have not started can be changed.')
+            return redirect(calendar_url)
+        booking = AppointmentBooking.objects.select_for_update().filter(
+            availability=rule, starts_at=original_start, status=AppointmentBooking.Status.BOOKED,
+        ).select_related('student').first()
+        errors = []
+        if request.method == 'POST':
+            action = request.POST.get('action')
+            expected_booking = request.POST.get('booking_id', '')
+            if (request.POST.get('original_start') != rule.start_time.strftime('%H:%M:%S')
+                    or request.POST.get('original_end') != rule.end_time.strftime('%H:%M:%S')
+                    or expected_booking != (str(booking.pk) if booking else '')):
+                messages.error(request, 'This slot changed since you opened it. Please review it again.')
+                return redirect(calendar_url)
+            if action not in ('edit', 'delete'):
+                return HttpResponseBadRequest('Choose a valid slot action.')
+            new_start = new_end = None
+            if action == 'edit':
+                try:
+                    start_time = parse_time(request.POST.get('start_time', ''))
+                    end_time = parse_time(request.POST.get('end_time', ''))
+                except ValueError:
+                    start_time = end_time = None
+                if not start_time or not end_time or start_time.tzinfo or end_time.tzinfo or start_time >= end_time:
+                    errors.append('Enter valid start and end times; the end must be after the start.')
+                else:
+                    new_start = timezone.make_aware(datetime.combine(day, start_time), timezone.get_current_timezone())
+                    new_end = timezone.make_aware(datetime.combine(day, end_time), timezone.get_current_timezone())
+                    if new_start <= timezone.now():
+                        errors.append('Choose a time that has not started yet.')
+                    competing_rules = CounselorAvailability.objects.filter(
+                        counselor=request.user, is_active=True, weekday=day.weekday(),
+                        effective_from__lte=day, start_time__lt=end_time, end_time__gt=start_time,
+                    ).filter(Q(effective_until__isnull=True) | Q(effective_until__gte=day)).exclude(pk=rule.pk).exclude(exceptions__date=day)
+                    if competing_rules.exists() or CounselorUnavailableTime.objects.filter(
+                        counselor=request.user, starts_at__lt=new_end, ends_at__gt=new_start,
+                    ).exists() or AppointmentBooking.objects.filter(
+                        counselor=request.user, status=AppointmentBooking.Status.BOOKED,
+                        starts_at__lt=new_end, ends_at__gt=new_start,
+                    ).exclude(pk=booking.pk if booking else None).exists():
+                        errors.append('This time overlaps another slot, appointment, or unavailable period.')
+                    if booking and AppointmentBooking.objects.filter(
+                        student=booking.student, status=AppointmentBooking.Status.BOOKED,
+                        starts_at__lt=new_end, ends_at__gt=new_start,
+                    ).exclude(pk=booking.pk).exists():
+                        errors.append('The student already has an appointment at that time.')
+            if not errors:
+                one_time = rule.effective_from == day and rule.effective_until == day
+                if action == 'delete':
+                    if one_time:
+                        rule.is_active = False
+                        rule.save(update_fields=['is_active'])
+                    else:
+                        AvailabilityException.objects.create(availability=rule, date=day)
+                    if booking:
+                        booking.status = AppointmentBooking.Status.CANCELLED
+                        booking.cancelled_at = timezone.now()
+                        booking.save(update_fields=['status', 'cancelled_at'])
+                elif one_time:
+                    rule.start_time, rule.end_time = start_time, end_time
+                    rule.save(update_fields=['start_time', 'end_time'])
+                else:
+                    AvailabilityException.objects.create(availability=rule, date=day)
+                    rule = CounselorAvailability.objects.create(
+                        counselor=request.user, weekday=day.weekday(), effective_from=day,
+                        effective_until=day, start_time=start_time, end_time=end_time,
+                    )
+                if booking and action == 'edit':
+                    booking.availability = rule
+                    booking.starts_at, booking.ends_at = new_start, new_end
+                    booking.save(update_fields=['availability', 'starts_at', 'ends_at'])
+                if booking:
+                    old_text = f'{original_start:%b %d, %Y, %I:%M %p} to {original_end:%I:%M %p}'
+                    if action == 'delete':
+                        text = f'Your appointment for {old_text} was cancelled by your counselor due to an emergency. Please book another available slot.'
+                        title = 'Appointment cancelled'
+                    else:
+                        text = f'Your counselor changed your appointment from {old_text} to {new_start:%b %d, %Y, %I:%M %p} to {new_end:%I:%M %p}. It remains booked; you may cancel if the new time does not work for you.'
+                        title = 'Appointment time changed'
+                    conversation, _ = _get_or_create_conversation(booking.student, request.user)
+                    ContactMessage.objects.create(thread=conversation, sender=ContactMessage.Sender.SYSTEM, body=text)
+                    notification = UserNotification.objects.create(
+                        recipient=booking.student, kind=UserNotification.Kind.APPOINTMENT, title=title,
+                        body=text, target_url=reverse('counselor:student_conversation', args=[request.user.pk]),
+                    )
+                    transaction.on_commit(lambda: send_push_notification(notification))
+                messages.success(request, 'Availability deleted.' if action == 'delete' else 'Availability updated.')
+                return redirect(calendar_url)
+        return render(request, 'counselor/edit_availability.html', {
+            'rule': rule, 'day': day, 'booking': booking, 'errors': errors,
+            'calendar_url': calendar_url, 'start_value': request.POST.get('start_time', rule.start_time.strftime('%H:%M')),
+            'end_value': request.POST.get('end_time', rule.end_time.strftime('%H:%M')),
+        })
+
+
+@counselor_required
 def deactivate_availability(request, rule_id):
     if request.method != 'POST':
         return HttpResponseForbidden('Changing availability requires a POST request.')
-    rule = get_object_or_404(CounselorAvailability, id=rule_id, counselor=request.user, is_active=True)
-    rule.is_active = False
-    rule.save(update_fields=['is_active'])
+    with transaction.atomic():
+        _lock_counselor_schedule(request.user.pk)
+        rule = get_object_or_404(CounselorAvailability.objects.select_for_update(), id=rule_id, counselor=request.user, is_active=True)
+        if rule.bookings.filter(status=AppointmentBooking.Status.BOOKED, starts_at__gt=timezone.now()).exists():
+            messages.error(request, 'Manage each booked occurrence from the calendar.')
+            return redirect('counselor:availability')
+        rule.is_active = False
+        rule.save(update_fields=['is_active'])
     messages.success(request, 'This recurring time is no longer offered for new bookings.')
     return redirect('counselor:availability')
 
@@ -1157,7 +1493,7 @@ def appointment_calendar(request):
     if profile and (profile.is_counselor or profile.is_teacher):
         return HttpResponseForbidden('Student appointment booking is available to student accounts.')
     counselors = get_user_model().objects.filter(
-        studentprofile__is_counselor=True,
+        studentprofile__is_counselor=True, is_active=True,
     ).select_related('studentprofile').order_by('last_name', 'first_name', 'username')
     try:
         calendar_context = _calendar_selection(request)
@@ -1187,6 +1523,9 @@ def _appointment_calendar_days(counselor, dates):
         counselor=counselor,
         is_active=True,
     ))
+    exceptions = set(AvailabilityException.objects.filter(
+        availability__counselor=counselor, date__in=dates,
+    ).values_list('availability_id', 'date'))
     bookings = list(AppointmentBooking.objects.filter(
         counselor=counselor,
         status=AppointmentBooking.Status.BOOKED,
@@ -1202,6 +1541,8 @@ def _appointment_calendar_days(counselor, dates):
         if date_value <= today:
             continue
         for rule in rules:
+            if (rule.id, date_value) in exceptions:
+                continue
             if date_value.weekday() != rule.weekday or date_value < rule.effective_from or (rule.effective_until and date_value > rule.effective_until):
                 continue
             starts_at = timezone.make_aware(datetime.combine(date_value, rule.start_time), timezone.get_current_timezone())
@@ -1237,7 +1578,9 @@ def book_appointment(request):
         return redirect('counselor:appointment_calendar')
     starts_at = timezone.make_aware(starts_at, timezone.get_current_timezone()) if timezone.is_naive(starts_at) else starts_at
     with transaction.atomic():
-        rule = get_object_or_404(CounselorAvailability.objects.select_for_update(), id=availability_id, is_active=True)
+        initial_rule = get_object_or_404(CounselorAvailability, id=availability_id, is_active=True, counselor__is_active=True)
+        _lock_counselor_schedule(initial_rule.counselor_id)
+        rule = get_object_or_404(CounselorAvailability.objects.select_for_update(), id=availability_id, is_active=True, counselor__is_active=True)
         day = timezone.localtime(starts_at).date()
         calendar_url = f'{reverse("counselor:appointment_calendar")}?{urlencode({"counselor_id": rule.counselor_id, "month": day.strftime("%Y-%m"), "date": day.isoformat()})}'
         if day < timezone.localdate() + timedelta(days=1) or day.weekday() != rule.weekday:
@@ -1245,6 +1588,9 @@ def book_appointment(request):
             return redirect(calendar_url)
         if day < rule.effective_from or (rule.effective_until and day > rule.effective_until):
             messages.error(request, 'That recurring time is not active on the selected date.')
+            return redirect(calendar_url)
+        if AvailabilityException.objects.filter(availability=rule, date=day).exists():
+            messages.error(request, 'That appointment slot is no longer available.')
             return redirect(calendar_url)
         local_start = timezone.localtime(starts_at)
         if local_start.time().replace(second=0, microsecond=0) != rule.start_time.replace(second=0, microsecond=0):
@@ -1289,6 +1635,10 @@ def cancel_appointment(request, booking_id):
     if request.method != 'POST':
         return HttpResponseForbidden('Cancellation requires a POST request.')
     with transaction.atomic():
+        counselor_id = get_object_or_404(
+            AppointmentBooking, id=booking_id, student=request.user, status=AppointmentBooking.Status.BOOKED,
+        ).counselor_id
+        _lock_counselor_schedule(counselor_id)
         booking = get_object_or_404(AppointmentBooking.objects.select_for_update(), id=booking_id, student=request.user, status=AppointmentBooking.Status.BOOKED)
         if booking.starts_at <= timezone.now():
             messages.error(request, 'An appointment can only be cancelled before it starts.')
@@ -1319,7 +1669,7 @@ def urgent_help(request):
             body=contact_request.message,
         )
         notify_users(
-            get_user_model().objects.filter(studentprofile__is_counselor=True),
+            get_user_model().objects.filter(studentprofile__is_counselor=True, is_active=True),
             kind=UserNotification.Kind.URGENT_HELP,
             title='Urgent student help request',
             body=f'{request.user.get_full_name() or request.user.username} requested urgent support.',
@@ -1364,7 +1714,7 @@ def _legacy_teacher_referral(request):
                 target_url=reverse('counselor:contact_request'),
             )
             notify_users(
-                get_user_model().objects.filter(studentprofile__is_counselor=True),
+                get_user_model().objects.filter(studentprofile__is_counselor=True, is_active=True),
                 kind=UserNotification.Kind.REFERRAL,
                 title='New teacher referral',
                 body=f'A teacher referred {referral.student.get_full_name() or referral.student.username}.',
@@ -1381,7 +1731,7 @@ def _legacy_teacher_referral(request):
 def _legacy_available_slots(start_date, days=30, counselor_id=None):
     now = timezone.localtime()
     end_date = start_date + timedelta(days=days)
-    rules = CounselorAvailability.objects.filter(is_active=True).select_related('counselor', 'counselor__studentprofile')
+    rules = CounselorAvailability.objects.filter(is_active=True, counselor__is_active=True).select_related('counselor', 'counselor__studentprofile')
     if counselor_id:
         rules = rules.filter(counselor_id=counselor_id)
     slots = []
@@ -1462,7 +1812,7 @@ def _legacy_book_appointment(request):
         return redirect('counselor:appointment_calendar')
     starts_at = timezone.make_aware(starts_at, timezone.get_current_timezone()) if timezone.is_naive(starts_at) else starts_at
     with transaction.atomic():
-        rule = get_object_or_404(CounselorAvailability.objects.select_for_update(), id=availability_id, is_active=True)
+        rule = get_object_or_404(CounselorAvailability.objects.select_for_update(), id=availability_id, is_active=True, counselor__is_active=True)
         day = timezone.localtime(starts_at).date()
         if day < timezone.localdate() + timedelta(days=1) or day.weekday() != rule.weekday:
             messages.error(request, 'Choose an available future slot.')

@@ -11,11 +11,17 @@ from .views import (
     push_unsubscription,
     register,
     register_teacher,
+    resend_verification,
+    verification_sent,
+    verify_email,
 )
 
 urlpatterns = [
     path('register/', register, name='register'),
     path('register/teacher/', register_teacher, name='register_teacher'),
+    path('verification-sent/', verification_sent, name='verification_sent'),
+    path('verify-email/<str:token>/', verify_email, name='verify_email'),
+    path('resend-verification/', resend_verification, name='resend_verification'),
     path('login/', CustomLoginView.as_view(), name='login'),
     path('logout/', CustomLogoutView.as_view(), name='logout'),
     path('notifications/', notifications, name='notifications'),

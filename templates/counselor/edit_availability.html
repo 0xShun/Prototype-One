@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="form-card">
+    <h2>Manage availability</h2>
+    <p>{{ day|date:"l, F j, Y" }}: {{ rule.start_time|time:"g:i A" }} to {{ rule.end_time|time:"g:i A" }}</p>
+    {% if booking %}
+        <p>Booked by {{ booking.student.get_full_name|default:booking.student.username }}. Changing the time keeps the appointment booked and notifies the student. Deleting it cancels the appointment and asks the student to book another slot.</p>
+    {% else %}
+        <p>This slot is not booked. Changes apply only to this date.</p>
+    {% endif %}
+    {% if errors %}<ul class="errorlist" role="alert">{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}
+    <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="date" value="{{ day|date:'Y-m-d' }}">
+        <input type="hidden" name="original_start" value="{{ rule.start_time|time:'H:i:s' }}">
+        <input type="hidden" name="original_end" value="{{ rule.end_time|time:'H:i:s' }}">
+        <input type="hidden" name="booking_id" value="{{ booking.id|default:'' }}">
+        <p><label for="slot-start">Start time</label><input id="slot-start" type="time" name="start_time" value="{{ start_value }}" required></p>
+        <p><label for="slot-end">End time</label><input id="slot-end" type="time" name="end_time" value="{{ end_value }}" required></p>
+        <button class="btn btn-primary" type="submit" name="action" value="edit" onclick="return confirm('Change this slot{% if booking %} and notify the student{% endif %}?')">Save time</button>
+        <button class="btn btn-secondary" type="submit" name="action" value="delete" formnovalidate onclick="return confirm('Delete this slot{% if booking %}, cancel the appointment, and notify the student{% endif %}?')">Delete slot</button>
+        <a class="btn btn-secondary" href="{{ calendar_url }}">Back</a>
+    </form>
+</div>
+{% endblock %}

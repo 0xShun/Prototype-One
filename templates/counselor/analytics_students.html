@@ -5,7 +5,7 @@
         <div>
             <span class="eyebrow">Counselor data</span>
             <h2>Student analytics</h2>
-            <p>Select a student to review their personal check-in patterns and support-level history.</p>
+            <p>Select a student to review their personal Wellbeing Check patterns and support-level history.</p>
         </div>
     </div>
 
@@ -16,7 +16,7 @@
                     <span class="counselor-analytics-card__avatar">{{ student.username|slice:':1'|upper }}</span>
                     <span class="counselor-analytics-card__content">
                         <strong>{{ student.get_full_name|default:student.username }}</strong>
-                        <small>{{ student.checkin_count }} check-in{{ student.checkin_count|pluralize }}</small>
+                        <small>{{ student.checkin_count }} Wellbeing Check{% if student.checkin_count != 1 %}s{% endif %}</small>
                     </span>
                     <span class="counselor-analytics-card__arrow" aria-hidden="true">&rarr;</span>
                 </a>

@@ -3,6 +3,8 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from pathlib import Path
 
+from .constants import CURRENT_SURVEY_VERSION, LEGACY_SURVEY_VERSION
+
 
 MAX_SUPPORTING_FILE_SIZE = 50 * 1024 * 1024
 ALLOWED_SUPPORTING_FILE_TYPES = {
@@ -40,6 +42,7 @@ class IntakeDraft(models.Model):
 
 class IntakeResponse(models.Model):
     student = models.ForeignKey(User, on_delete=models.CASCADE, related_name='intakes')
+    survey_version = models.PositiveSmallIntegerField(default=LEGACY_SURVEY_VERSION, editable=False)
     q1 = models.PositiveSmallIntegerField(default=3)
     q2 = models.PositiveSmallIntegerField(default=3)
     q3 = models.PositiveSmallIntegerField(default=3)
@@ -60,6 +63,8 @@ class IntakeResponse(models.Model):
     q18 = models.PositiveSmallIntegerField(default=3)
     q19 = models.PositiveSmallIntegerField(default=3)
     q20 = models.PositiveSmallIntegerField(default=3)
+    q21 = models.PositiveSmallIntegerField(default=3)
+    q22 = models.PositiveSmallIntegerField(default=3)
     workload_hours = models.PositiveIntegerField(default=0)
     sleep_hours = models.PositiveIntegerField(default=0)
     sleep_quality = models.CharField(max_length=50, default='')
@@ -86,22 +91,53 @@ class IntakeResponse(models.Model):
 
     @property
     def academic_burnout_score(self):
+        if self.survey_version >= CURRENT_SURVEY_VERSION:
+            return self.survey_block_score(1, 3) + (6 - self.q4) + self.survey_block_score(5, 7)
         return self.survey_block_score(1, 5)
 
     @property
     def academic_stress_score(self):
+        if self.survey_version >= CURRENT_SURVEY_VERSION:
+            return self.survey_block_score(8, 12)
         return self.survey_block_score(6, 10)
 
     @property
     def social_media_score(self):
+        if self.survey_version >= CURRENT_SURVEY_VERSION:
+            return self.survey_block_score(13, 18)
         return self.survey_block_score(11, 16)
 
     @property
     def sleep_patterns_score(self):
+        if self.survey_version >= CURRENT_SURVEY_VERSION:
+            return self.survey_block_score(19, 22)
         return self.survey_block_score(17, 20)
 
     @property
+    def survey_block_maxima(self):
+        if self.survey_version >= CURRENT_SURVEY_VERSION:
+            return {
+                'academic_burnout': 35,
+                'academic_stress': 25,
+                'social_media': 30,
+                'sleep_patterns': 20,
+            }
+        return {
+            'academic_burnout': 25,
+            'academic_stress': 25,
+            'social_media': 30,
+            'sleep_patterns': 20,
+        }
+
+    @property
     def survey_total_score(self):
+        if self.survey_version >= CURRENT_SURVEY_VERSION:
+            return (
+                self.academic_burnout_score
+                + self.academic_stress_score
+                + self.social_media_score
+                + self.sleep_patterns_score
+            )
         return self.survey_block_score(1, 20)
 
 class Result(models.Model):
@@ -110,6 +146,14 @@ class Result(models.Model):
     factors = models.TextField(default='[]')
     summary = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    support_reviewed_at = models.DateTimeField(null=True, blank=True)
+    support_reviewed_by = models.ForeignKey(
+        'auth.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='reviewed_support_results',
+    )
     archived_at = models.DateTimeField(null=True, blank=True)
     archived_by = models.ForeignKey(
         'auth.User',

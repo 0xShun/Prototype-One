@@ -92,7 +92,7 @@ class CounselorAvailabilityForm(forms.ModelForm):
 
     def clean(self):
         cleaned = super().clean()
-        if not self.counselor or not all(cleaned.get(key) for key in ('weekday', 'start_time', 'end_time', 'effective_from')):
+        if not self.counselor or not all(cleaned.get(key) is not None for key in ('weekday', 'start_time', 'end_time', 'effective_from')):
             return cleaned
         until = cleaned.get('effective_until')
         overlaps = CounselorAvailability.objects.filter(counselor=self.counselor, weekday=cleaned['weekday'], is_active=True)
@@ -100,6 +100,8 @@ class CounselorAvailabilityForm(forms.ModelForm):
             overlaps = overlaps.exclude(pk=self.instance.pk)
         for rule in overlaps:
             date_ranges_overlap = (until is None or rule.effective_from <= until) and (rule.effective_until is None or rule.effective_until >= cleaned['effective_from'])
+            if until == cleaned['effective_from'] and rule.exceptions.filter(date=until).exists():
+                continue
             time_ranges_overlap = cleaned['start_time'] < rule.end_time and cleaned['end_time'] > rule.start_time
             if date_ranges_overlap and time_ranges_overlap:
                 self.add_error(None, 'This recurring time overlaps another availability slot on that weekday.')

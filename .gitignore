@@ -12,6 +12,8 @@ dist/
 venv/
 .env
 .env.*
+client_secret*.json
+gmail-oauth-token.json
 .pytest_cache/
 .playwright/
 

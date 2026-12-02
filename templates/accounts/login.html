@@ -8,5 +8,6 @@
         {{ form.as_p }}
         <button class="btn btn-primary" type="submit">Log in</button>
     </form>
+    <p><a href="{% url 'resend_verification' %}">Resend verification email</a></p>
 </div>
 {% endblock %}

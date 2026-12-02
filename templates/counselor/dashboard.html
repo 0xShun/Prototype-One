@@ -24,26 +24,64 @@
 
     <section data-section="urgent">
     <h3>Urgent requests</h3>
-    {% if urgent_requests %}
-        <div class="table-wrap">
-            <table class="support-table">
-                <thead><tr><th>Student</th><th>Message</th><th>Created</th><th>Action</th></tr></thead>
-                <tbody>
-                    {% for request in urgent_requests %}
-                        <tr data-level="High">
-                            <td data-label="Student">{{ request.student.first_name|default:request.student.username }}</td>
-                            <td data-label="Message">{{ request.messages.last.body }}</td>
-                            <td data-label="Created">{{ request.created_at|date:"M d, Y g:i A" }}</td>
-                            <td data-label="Action">
-                                <form method="post" action="{% if request.assigned_counselor_id %}{% url 'counselor:open_support_conversation' request.id %}{% else %}{% url 'counselor:claim_contact_request' request.id %}{% endif %}">
-                                    {% csrf_token %}
-                                    <button class="btn btn-primary" type="submit">{% if request.assigned_counselor_id %}Open conversation{% else %}Review and claim{% endif %}</button>
-                                </form>
-                            </td>
-                        </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+    {% if urgent_requests or urgent_results %}
+        <div class="support-queue-list" aria-label="Urgent requests">
+            {% for request in urgent_requests %}
+                <article class="support-queue-card" data-filter-item data-level="High">
+                    <header class="support-queue-card__header">
+                        <span class="support-queue-card__avatar" aria-hidden="true">{{ request.student.first_name|default:request.student.username|first|upper }}{{ request.student.last_name|first|upper }}</span>
+                        <div class="support-queue-card__identity">
+                            <h4>{{ request.student.get_full_name|default:request.student.username }}</h4>
+                            <p>@{{ request.student.username }}</p>
+                        </div>
+                        <span class="support-queue-card__status support-queue-card__status--high">Urgent</span>
+                    </header>
+                    <div class="support-queue-card__result">
+                        <span>Message</span>
+                        <p>{{ request.messages.last.body }}</p>
+                    </div>
+                    <div class="support-queue-card__details">
+                        <div>
+                            <span>Created</span>
+                            <strong>{{ request.created_at|date:"M d, Y g:i A" }}</strong>
+                        </div>
+                    </div>
+                    <footer class="support-queue-card__footer">
+                        <form method="post" action="{% if request.assigned_counselor_id %}{% url 'counselor:open_support_conversation' request.id %}{% else %}{% url 'counselor:claim_contact_request' request.id %}{% endif %}">
+                            {% csrf_token %}
+                            <button class="btn btn-primary" type="submit">{% if request.assigned_counselor_id %}Open conversation{% else %}Review and claim{% endif %}</button>
+                        </form>
+                    </footer>
+                </article>
+            {% endfor %}
+            {% for item in urgent_results %}
+                <article class="support-queue-card" data-filter-item data-level="High">
+                    <header class="support-queue-card__header">
+                        <span class="support-queue-card__avatar" aria-hidden="true">{{ item.user.first_name|default:item.user.username|first|upper }}{{ item.user.last_name|first|upper }}</span>
+                        <div class="support-queue-card__identity">
+                            <h4>{{ item.user.get_full_name|default:item.user.username }}</h4>
+                            <p>@{{ item.user.username }}</p>
+                        </div>
+                        <span class="support-queue-card__status support-queue-card__status--high">Urgent</span>
+                    </header>
+                    <div class="support-queue-card__result">
+                        <span>Latest result</span>
+                        <p>{{ item.latest_result.summary }}</p>
+                    </div>
+                    <div class="support-queue-card__details">
+                        <div>
+                            <span>Created</span>
+                            <strong>{{ item.latest_result.created_at|date:"M d, Y g:i A" }}</strong>
+                        </div>
+                    </div>
+                    <footer class="support-queue-card__footer">
+                        <form method="post" action="{% url 'counselor:review_support_result' item.latest_result.id %}">
+                            {% csrf_token %}
+                            <button class="btn btn-primary" type="submit">Open conversation</button>
+                        </form>
+                    </footer>
+                </article>
+            {% endfor %}
         </div>
     {% else %}<p>No urgent requests waiting.</p>{% endif %}
 
@@ -52,26 +90,39 @@
     <section data-section="referrals">
     <h3>Teacher referrals</h3>
     {% if teacher_referrals %}
-        <div class="table-wrap">
-            <table class="support-table">
-                <thead><tr><th>Student</th><th>Referred by</th><th>Reason</th><th>Created</th><th>Action</th></tr></thead>
-                <tbody>
-                    {% for referral in teacher_referrals %}
-                        <tr>
-                            <td data-label="Student">{{ referral.student.first_name|default:referral.student.username }}</td>
-                            <td data-label="Referred by">{{ referral.teacher.get_full_name|default:referral.teacher.username }}</td>
-                            <td data-label="Reason">{{ referral.reason }}</td>
-                            <td data-label="Created">{{ referral.created_at|date:"M d, Y g:i A" }}</td>
-                            <td data-label="Action">
-                                <form method="post" action="{% url 'counselor:review_teacher_referral' referral.id %}">
-                                    {% csrf_token %}
-                                    <button class="btn btn-primary" type="submit">Open conversation</button>
-                                </form>
-                            </td>
-                        </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+        <div class="support-queue-list" aria-label="Teacher referrals">
+            {% for referral in teacher_referrals %}
+                <article class="support-queue-card" data-filter-item>
+                    <header class="support-queue-card__header">
+                        <span class="support-queue-card__avatar" aria-hidden="true">{{ referral.student.first_name|default:referral.student.username|first|upper }}{{ referral.student.last_name|first|upper }}</span>
+                        <div class="support-queue-card__identity">
+                            <h4>{{ referral.student.get_full_name|default:referral.student.username }}</h4>
+                            <p>@{{ referral.student.username }}</p>
+                        </div>
+                        <span class="support-queue-card__status support-queue-card__status--referral">Teacher referral</span>
+                    </header>
+                    <div class="support-queue-card__details">
+                        <div>
+                            <span>Referred by</span>
+                            <strong>{{ referral.teacher.get_full_name|default:referral.teacher.username }}</strong>
+                        </div>
+                        <div>
+                            <span>Created</span>
+                            <strong>{{ referral.created_at|date:"M d, Y g:i A" }}</strong>
+                        </div>
+                    </div>
+                    <div class="support-queue-card__result">
+                        <span>Reason</span>
+                        <p>{{ referral.reason }}</p>
+                    </div>
+                    <footer class="support-queue-card__footer">
+                        <form method="post" action="{% url 'counselor:review_teacher_referral' referral.id %}">
+                            {% csrf_token %}
+                            <button class="btn btn-primary" type="submit">Open conversation</button>
+                        </form>
+                    </footer>
+                </article>
+            {% endfor %}
         </div>
     {% else %}<p>No new teacher referrals.</p>{% endif %}
 
@@ -81,9 +132,9 @@
     <h3>Students needing attention</h3>
     {% if students %}
         {% include "counselor/_student_support_table.html" with student_items=students %}
-    {% else %}<p>All students are showing healthy stress levels. Great work!</p>{% endif %}
+    {% else %}<p>No unreviewed results need attention.</p>{% endif %}
     </section>
 
 </div>
-<script src="{% static 'table-filters.js' %}?v=2"></script>
+<script src="{% static 'table-filters.js' %}?v=3"></script>
 {% endblock %}

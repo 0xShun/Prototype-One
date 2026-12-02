@@ -50,12 +50,12 @@
                     <p class="result-summary">{{ result.summary }}</p>
                     
                     <div class="result-details">
-                        <h5>Check-in details</h5>
+                        <h5>Wellbeing Check details</h5>
                         <div class="intake-stats">
-                            <div class="stat"><strong>Academic burnout:</strong> {{ result.intake_response.academic_burnout_score }}/25</div>
-                            <div class="stat"><strong>Academic stress and workload:</strong> {{ result.intake_response.academic_stress_score }}/25</div>
-                            <div class="stat"><strong>Social media usage:</strong> {{ result.intake_response.social_media_score }}/30</div>
-                            <div class="stat"><strong>Sleep patterns and habits:</strong> {{ result.intake_response.sleep_patterns_score }}/20</div>
+                            <div class="stat"><strong>Academic burnout:</strong> {{ result.intake_response.academic_burnout_score }}/{{ result.intake_response.survey_block_maxima.academic_burnout }}</div>
+                            <div class="stat"><strong>Academic stress and workload:</strong> {{ result.intake_response.academic_stress_score }}/{{ result.intake_response.survey_block_maxima.academic_stress }}</div>
+                            <div class="stat"><strong>Social media usage:</strong> {{ result.intake_response.social_media_score }}/{{ result.intake_response.survey_block_maxima.social_media }}</div>
+                            <div class="stat"><strong>Sleep patterns and habits:</strong> {{ result.intake_response.sleep_patterns_score }}/{{ result.intake_response.survey_block_maxima.sleep_patterns }}</div>
                             {% if result.intake_response.presenting_concern %}
                                 <div class="stat intake-concern"><strong>Student's note:</strong> {{ result.intake_response.presenting_concern }}</div>
                             {% endif %}

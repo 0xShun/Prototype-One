@@ -24,7 +24,12 @@ def create_student(
         email=email or f'{username}@example.com',
         password=password,
     )
-    StudentProfile.objects.create(user=user, program=program, year_level=year_level)
+    StudentProfile.objects.create(
+        user=user,
+        program=program,
+        year_level=year_level,
+        email_verified_at=timezone.now(),
+    )
     return user
 
 
@@ -34,7 +39,25 @@ def create_counselor(username='counselor', password='StrongPass123!'):
         email=f'{username}@example.com',
         password=password,
     )
-    StudentProfile.objects.create(user=user, is_counselor=True)
+    StudentProfile.objects.create(
+        user=user,
+        is_counselor=True,
+        email_verified_at=timezone.now(),
+    )
+    return user
+
+
+def create_support_admin():
+    user, _ = User.objects.get_or_create(username='counselor_admin')
+    user.set_password('StrongPass123!')
+    user.is_active = True
+    user.save(update_fields=['password', 'is_active'])
+    profile, _ = StudentProfile.objects.get_or_create(user=user)
+    profile.is_counselor = True
+    profile.is_teacher = False
+    profile.is_support_admin = True
+    profile.email_verified_at = profile.email_verified_at or timezone.now()
+    profile.save(update_fields=['is_counselor', 'is_teacher', 'is_support_admin', 'email_verified_at'])
     return user
 
 

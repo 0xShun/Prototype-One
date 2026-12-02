@@ -92,7 +92,7 @@ class Command(BaseCommand):
 
         self.stdout.write(self.style.SUCCESS(
             f'Synthetic demo data is ready: 10 students, 3 teachers, 1 counselor; '
-            f'{created_checkins} new check-ins added. Existing records were not deleted.'
+            f'{created_checkins} new Wellbeing Checks added. Existing records were not deleted.'
         ))
         if created_accounts:
             self.stdout.write('Created demo accounts: ' + ', '.join(created_accounts))

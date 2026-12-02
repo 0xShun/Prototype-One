@@ -31,8 +31,7 @@
                 </h3>
                 <div class="schedule-calendar__legend" aria-label="Calendar legend">
                     <span><i class="schedule-dot schedule-dot--available"></i>Open</span>
-                    <span><i class="schedule-dot schedule-dot--booked"></i>Booked</span>
-                    <span><i class="schedule-dot schedule-dot--unavailable"></i>Unavailable</span>
+                    <span><i class="schedule-dot schedule-dot--booked"></i>Unavailable</span>
                 </div>
             </div>
             <div class="month-calendar-layout">
@@ -52,7 +51,7 @@
                                                 <button class="schedule-book-button" type="submit">Book slot</button>
                                             </form>
                                         {% elif slot.status == "booked" %}
-                                            <span>Booked</span>
+                                            <span>Unavailable</span>
                                         {% else %}
                                             <span>Unavailable</span>
                                         {% endif %}

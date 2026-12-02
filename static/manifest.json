@@ -1,7 +1,7 @@
 {
   "name": "StudentSense",
   "short_name": "StudentSense",
-  "description": "A mobile-friendly platform for student stress check-ins and counselor support.",
+  "description": "A mobile-friendly platform for student Wellbeing Checks and counselor support.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f4f7fb",

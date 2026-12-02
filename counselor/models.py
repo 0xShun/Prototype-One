@@ -45,6 +45,10 @@ class StudentContactRequest(models.Model):
 	created_at = models.DateTimeField(auto_now_add=True)
 	updated_at = models.DateTimeField(auto_now=True)
 	dashboard_reviewed_at = models.DateTimeField(null=True, blank=True)
+	checkin_result = models.ForeignKey(
+		'intake.Result', on_delete=models.SET_NULL, null=True, blank=True,
+		related_name='support_requests',
+	)
 
 	class Meta:
 		ordering = ['-created_at']
@@ -154,6 +158,16 @@ class CounselorUnavailableTime(models.Model):
 	def clean(self):
 		if self.starts_at >= self.ends_at:
 			raise ValidationError('The unavailable period must have a positive duration.')
+
+
+class AvailabilityException(models.Model):
+	availability = models.ForeignKey(CounselorAvailability, on_delete=models.CASCADE, related_name='exceptions')
+	date = models.DateField()
+
+	class Meta:
+		constraints = [
+			models.UniqueConstraint(fields=['availability', 'date'], name='unique_availability_exception'),
+		]
 
 
 class AppointmentBooking(models.Model):

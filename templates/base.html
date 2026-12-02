@@ -11,8 +11,9 @@
     <title>StudentSense</title>
     {% load static %}
     <link rel="manifest" href="{% static 'manifest.json' %}">
+    <link rel="icon" type="image/png" href="{% static 'logo.png' %}">
     <link rel="apple-touch-icon" href="{% static 'logo.png' %}">
-    <link rel="stylesheet" href="{% static 'styles.css' %}?v=20261112-calendar2">
+    <link rel="stylesheet" href="{% static 'styles.css' %}?v=20261202-one-question-stepper">
     <link rel="stylesheet" href="{% static 'student-background-v2.css' %}?v=20261111d">
 </head>
 <body>
@@ -44,7 +45,7 @@
             <img class="brand-logo" src="{% static 'logo.png' %}" alt="StudentSense">
         </a>
         {% if user.is_authenticated %}
-            <a class="top-nav__action" href="{% url 'counselor:messages_home' %}" aria-label="Messages">
+            <a class="top-nav__action top-nav__action--messages" id="live-messages-link" href="{% url 'counselor:messages_home' %}" aria-label="Messages">
                 <svg class="ui-icon" aria-hidden="true"><use href="#icon-message"></use></svg>
                 {% if unread_message_count %}<span class="top-nav__badge" aria-label="{{ unread_message_count }} unread messages">{{ unread_message_count }}</span>{% endif %}
             </a>
@@ -80,11 +81,12 @@
     </div>
 </div>
 {% if user.is_authenticated %}
-    <nav class="bottom-nav" aria-label="Primary navigation">
+    <nav class="bottom-nav{% if user.studentprofile.is_counselor or not user.studentprofile.is_teacher %} bottom-nav--five{% endif %}" aria-label="Primary navigation">
         {% if user.studentprofile.is_counselor %}
-            <a href="{% url 'counselor:dashboard' %}"><svg class="ui-icon"><use href="#icon-home"></use></svg><span>Support</span></a>
+            <a href="{% url 'home' %}"><svg class="ui-icon"><use href="#icon-home"></use></svg><span>Home</span></a>
+            <a href="{% url 'counselor:dashboard' %}"><svg class="ui-icon"><use href="#icon-chart"></use></svg><span>Support</span></a>
             <a href="{% url 'counselor:student_list' %}"><svg class="ui-icon"><use href="#icon-users"></use></svg><span>Students</span></a>
-            <a href="{% url 'counselor:messages_home' %}"><svg class="ui-icon"><use href="#icon-message"></use></svg><span>Messages</span></a>
+            <a href="{% url 'counselor:availability' %}"><svg class="ui-icon"><use href="#icon-calendar"></use></svg><span>Availability</span></a>
             <a href="{% url 'more' %}" aria-label="More"><svg class="ui-icon"><use href="#icon-plus"></use></svg><span>More</span></a>
         {% elif user.studentprofile.is_teacher %}
             <a href="{% url 'home' %}"><svg class="ui-icon"><use href="#icon-home"></use></svg><span>Home</span></a>
@@ -92,7 +94,8 @@
             <a href="{% url 'counselor:teacher_directory' %}"><svg class="ui-icon"><use href="#icon-address-book"></use></svg><span>Contacts</span></a>
             <a href="{% url 'more' %}" aria-label="More"><svg class="ui-icon"><use href="#icon-more"></use></svg><span>More</span></a>
         {% else %}
-            <a href="{% url 'intake:create' %}"><svg class="ui-icon"><use href="#icon-check-in"></use></svg><span>Check in</span></a>
+            <a href="{% url 'home' %}"><svg class="ui-icon"><use href="#icon-home"></use></svg><span>Home</span></a>
+            <a href="{% url 'intake:create' %}"><svg class="ui-icon"><use href="#icon-check-in"></use></svg><span>Wellbeing Check</span></a>
             <a href="{% url 'intake:analytics' %}"><svg class="ui-icon"><use href="#icon-chart"></use></svg><span>My data</span></a>
             <a href="{% url 'counselor:appointment_calendar' %}"><svg class="ui-icon"><use href="#icon-calendar"></use></svg><span>Appointments</span></a>
             <a href="{% url 'more' %}"><svg class="ui-icon"><use href="#icon-more"></use></svg><span>More</span></a>
@@ -197,6 +200,20 @@
             link.setAttribute('aria-current', 'page');
         }
     });
+    const bottomNav = document.querySelector('.bottom-nav');
+    if (bottomNav && 'ResizeObserver' in window) {
+        const updateNavClearance = () => {
+            const nav = bottomNav.getBoundingClientRect();
+            const clearance = nav.height + Math.max(0, window.innerHeight - nav.bottom) + 16;
+            document.body.style.setProperty('--bottom-nav-clearance', `${clearance}px`);
+        };
+        new ResizeObserver(updateNavClearance).observe(bottomNav);
+        window.addEventListener('resize', updateNavClearance);
+        updateNavClearance();
+    }
 </script>
+{% if user.is_authenticated %}
+<script src="{% static 'live-messages.js' %}?v=3" data-updates-url="{% url 'counselor:message_updates' %}" data-csrf="{{ csrf_token }}"></script>
+{% endif %}
 </body>
 </html>

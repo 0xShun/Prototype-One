@@ -58,6 +58,27 @@ def about(request):
     return render(request, 'about.html')
 
 
+def page_not_found(request, exception):
+    return render(request, 'error_page.html', {
+        'error_title': 'Page not found',
+        'error_message': 'The page you requested could not be found.',
+    }, status=404)
+
+
+def permission_denied(request, exception):
+    return render(request, 'error_page.html', {
+        'error_title': 'Access denied',
+        'error_message': 'You do not have permission to access this page.',
+    }, status=403)
+
+
+def bad_request(request, exception):
+    return render(request, 'error_page.html', {
+        'error_title': 'Invalid request',
+        'error_message': 'The request could not be processed.',
+    }, status=400)
+
+
 def offline_page(request):
     return render(request, 'offline.html')
 

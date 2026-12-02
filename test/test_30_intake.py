@@ -1,6 +1,7 @@
 import json
 import tempfile
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.core.files.base import ContentFile
@@ -26,12 +27,14 @@ class IntakeFlowTests(TestCase):
         self.client.login(username='intakestudent', password='StrongPass123!')
         response = self.client.post(
             reverse('intake:create'),
-            {f'q{i}': 5 for i in range(1, 21)},
+            {f'q{i}': 5 for i in range(1, 23)},
         )
 
         self.assertEqual(response.status_code, 302)
         self.assertEqual(IntakeResponse.objects.filter(student=self.student).count(), 1)
         result = Result.objects.get(intake_response__student=self.student)
+        self.assertEqual(result.intake_response.survey_version, 2)
+        self.assertEqual(result.intake_response.academic_burnout_score, 31)
         self.assertIn(result.stress_level, {'Low', 'Moderate', 'High'})
         self.assertGreater(result.recommendations.count(), 0)
         self.assertEqual(result.stress_level, 'High')
@@ -54,10 +57,16 @@ class IntakeFlowTests(TestCase):
         )
         self.client.force_login(self.student)
         with patch('intake.views.random.choice', return_value=counselor):
-            self.client.post(reverse('intake:create'), {f'q{i}': 5 for i in range(1, 21)})
+            self.client.post(reverse('intake:create'), {f'q{i}': 5 for i in range(1, 23)})
         thread.refresh_from_db()
         self.assertIsNone(thread.dashboard_reviewed_at)
         self.assertTrue(UserNotification.objects.filter(recipient=counselor, kind=UserNotification.Kind.URGENT_HELP).exists())
+        self.assertEqual(UserNotification.objects.filter(
+            recipient=self.student, kind=UserNotification.Kind.URGENT_HELP,
+            target_url=reverse('counselor:messages_home'),
+        ).count(), 1)
+        result_response = self.client.get(reverse('intake:result'))
+        self.assertContains(result_response, 'The counseling team was notified.')
         self.client.force_login(counselor)
         response = self.client.get(reverse('counselor:dashboard'))
         self.assertIn(thread, response.context['urgent_requests'])
@@ -65,15 +74,28 @@ class IntakeFlowTests(TestCase):
     def test_high_result_creates_unassigned_request_without_counselors(self):
         get_user_model().objects.filter(studentprofile__is_counselor=True).delete()
         self.client.force_login(self.student)
-        self.client.post(reverse('intake:create'), {f'q{i}': 5 for i in range(1, 21)})
+        self.client.post(reverse('intake:create'), {f'q{i}': 5 for i in range(1, 23)})
         thread = StudentContactRequest.objects.get(student=self.student)
         self.assertIsNone(thread.assigned_counselor)
+        notifications = UserNotification.objects.filter(
+            recipient=self.student, kind=UserNotification.Kind.URGENT_HELP,
+        )
+        self.assertEqual(notifications.count(), 1)
+        self.assertEqual(
+            notifications.get().target_url,
+            f'{reverse("counselor:contact_request")}?request_id={thread.pk}',
+        )
+        self.assertIn('No counselor is currently available', notifications.get().body)
+        result_response = self.client.get(reverse('intake:result'))
+        self.assertNotContains(result_response, 'The counseling team was notified.')
+        self.assertContains(result_response, 'No counselor is currently assigned')
         self.assertEqual(thread.priority, StudentContactRequest.Priority.URGENT)
         self.assertEqual(thread.messages.get().sender, ContactMessage.Sender.SYSTEM)
 
     def test_result_band_is_based_on_survey_blocks(self):
         intake, _ = create_result_for_student(self.student, stress_level='High')
-        for i in range(1, 21):
+        intake.survey_version = 2
+        for i in range(1, 23):
             setattr(intake, f'q{i}', 1)
         intake.save()
 
@@ -81,7 +103,7 @@ class IntakeFlowTests(TestCase):
 
         self.assertEqual(low_result[0], 'Low')
 
-        for i in range(1, 21):
+        for i in range(1, 23):
             setattr(intake, f'q{i}', 5)
         intake.save()
 
@@ -110,33 +132,109 @@ class IntakeFlowTests(TestCase):
         self.assertNotContains(response, 'Your result was flagged for prompt support follow-up.')
 
     def test_result_page_shows_model_signal_separately_from_survey_result(self):
-        create_result_for_student(self.student, stress_level='Moderate')
+        intake, _ = create_result_for_student(self.student, stress_level='Moderate')
+        intake.survey_version = 2
+        intake.save(update_fields=['survey_version'])
         self.client.login(username='intakestudent', password='StrongPass123!')
 
         response = self.client.get(reverse('intake:result'))
 
-        self.assertContains(response, 'Check-in area scores')
-        self.assertContains(response, 'Initial model support signal')
-        self.assertContains(response, 'do not replace your check-in result')
-        self.assertNotContains(
-            response,
-            'This signal is based on generated response patterns and does not replace your check-in result.',
-        )
+        self.assertContains(response, 'Wellbeing Check area scores')
+        self.assertContains(response, 'Possible next support level')
+        self.assertContains(response, 'Complete at least 2 Wellbeing Checks to see an estimated result')
+        self.assertNotContains(response, 'Initial model support signal')
 
-    def test_result_page_shows_initial_model_signal(self):
+    def test_new_result_displays_versioned_block_maxima(self):
         intake, _ = create_result_for_student(self.student, stress_level='High')
-        for i in range(1, 21):
-            setattr(intake, f'q{i}', 5)
-        intake.save()
-        self.client.login(username='intakestudent', password='StrongPass123!')
-
+        intake.survey_version = 2
+        intake.save(update_fields=['survey_version'])
+        self.client.force_login(self.student)
         response = self.client.get(reverse('intake:result'))
+        self.assertContains(response, f'Academic burnout: {intake.academic_burnout_score}/35')
+        self.assertContains(response, 'Possible next support level')
+        self.assertContains(response, 'Complete at least 2 Wellbeing Checks to see an estimated result')
 
-        self.assertContains(response, 'Initial model support signal')
-        self.assertNotContains(
+    def test_analytics_does_not_compare_scores_across_questionnaire_versions(self):
+        create_result_for_student(self.student, stress_level='Low', days_ago=3)
+        latest, _ = create_result_for_student(self.student, stress_level='Moderate')
+        latest.survey_version = 2
+        latest.save(update_fields=['survey_version'])
+        self.client.force_login(self.student)
+
+        response = self.client.get(reverse('intake:analytics'))
+
+        self.assertEqual(response.status_code, 200)
+        burnout = next(factor for factor in response.context['factors'] if factor['label'] == 'Academic burnout')
+        self.assertEqual(burnout['maximum'], 35)
+        self.assertIsNone(burnout['change'])
+        self.assertFalse(response.context['model_history_available'])
+        self.assertContains(
             response,
-            'This signal is based on generated response patterns and does not replace your check-in result.',
+            'Complete at least 2 Wellbeing Checks with this questionnaire version to see an estimated result.',
         )
+
+    def test_result_page_shows_next_level_model_without_replacing_current_result(self):
+        first, _ = create_result_for_student(self.student, stress_level='Low', days_ago=7)
+        first.survey_version = 2
+        first.save(update_fields=['survey_version'])
+        latest, _ = create_result_for_student(self.student, stress_level='Moderate')
+        latest.survey_version = 2
+        latest.save(update_fields=['survey_version'])
+        self.client.login(username='intakestudent', password='StrongPass123!')
+        prediction = SimpleNamespace(
+            label='High',
+            probabilities={'Low': 0.1, 'Moderate': 0.2, 'High': 0.7},
+            warning='Experimental next-check-in estimate.',
+        )
+
+        with patch(
+            'model_prototype.predict_multinomial_support.predict',
+            return_value=prediction,
+        ) as predict:
+            response = self.client.get(reverse('intake:result'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Possible next support level')
+        self.assertNotContains(response, 'Experimental next-check-in estimate.')
+        self.assertContains(
+            response,
+            '<span class="result-badge result-badge--moderate">Moderate</span>',
+            html=True,
+        )
+        self.assertContains(
+            response,
+            '<span class="result-badge result-badge--high">High</span>',
+            html=True,
+        )
+        self.assertNotContains(response, 'Your result was flagged for prompt support follow-up.')
+        self.assertEqual(response.context['model_prediction'].label, 'High')
+        model_history = predict.call_args.args[0]
+        self.assertEqual(len(model_history), 2)
+        self.assertTrue(all(item.intake_response.survey_version == 2 for item in model_history))
+
+    def test_result_page_reports_missing_next_level_model_after_two_checkins(self):
+        first, _ = create_result_for_student(self.student, stress_level='Low', days_ago=7)
+        first.survey_version = 2
+        first.save(update_fields=['survey_version'])
+        latest, _ = create_result_for_student(self.student, stress_level='Moderate')
+        latest.survey_version = 2
+        latest.save(update_fields=['survey_version'])
+        self.client.force_login(self.student)
+
+        with patch(
+            'model_prototype.predict_multinomial_support.predict',
+            side_effect=FileNotFoundError('version-two artifact is not trained'),
+        ) as predict:
+            response = self.client.get(reverse('intake:result'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context['model_history_available'])
+        self.assertTrue(response.context['model_unavailable'])
+        self.assertContains(
+            response,
+            'A trained next-support model for this questionnaire version is not available yet.',
+        )
+        predict.assert_called_once()
 
     def test_history_lists_results_oldest_to_newest(self):
         create_result_for_student(self.student, stress_level='Low', days_ago=5)
@@ -156,7 +254,7 @@ class IntakeFlowTests(TestCase):
         response = self.client.get(reverse('intake:history'))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'No check-ins yet. Start your first check-in to begin tracking your progress.')
+        self.assertContains(response, 'No Wellbeing Checks yet. Start your first Wellbeing Check to begin tracking your progress.')
 
     def test_analytics_handles_missing_offline_model_without_estimate_wording(self):
         create_result_for_student(self.student, stress_level='Low', days_ago=7)
@@ -171,8 +269,35 @@ class IntakeFlowTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Possible next support level')
-        self.assertContains(response, 'The offline research model is not available in this app environment.')
+        self.assertContains(
+            response,
+            'A trained next-support model for this questionnaire version is not available yet.',
+        )
         self.assertNotIn('estimate', response.content.decode().lower())
+
+    def test_analytics_hides_the_long_prediction_warning(self):
+        first, _ = create_result_for_student(self.student, stress_level='Low', days_ago=7)
+        first.survey_version = 2
+        first.save(update_fields=['survey_version'])
+        latest, _ = create_result_for_student(self.student, stress_level='Moderate')
+        latest.survey_version = 2
+        latest.save(update_fields=['survey_version'])
+        self.client.force_login(self.student)
+        prediction = SimpleNamespace(
+            label='Moderate',
+            percentage_probabilities={'Low': 16.8, 'Moderate': 55.4, 'High': 27.8},
+            warning='Experimental estimate from previous check-ins only; non-diagnostic.',
+        )
+
+        with patch(
+            'model_prototype.predict_multinomial_support.predict',
+            return_value=prediction,
+        ):
+            response = self.client.get(reverse('intake:analytics'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Possible next support level')
+        self.assertNotContains(response, 'Experimental estimate from previous check-ins only')
 
     def test_intake_page_shows_general_soft_prompt_before_any_submission(self):
         self.client.login(username='intakestudent', password='StrongPass123!')
@@ -180,8 +305,9 @@ class IntakeFlowTests(TestCase):
         response = self.client.get(reverse('intake:create'))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'We recommend checking in once a week.')
-        self.assertContains(response, 'You can retake this anytime. Weekly check-ins are a good rhythm for tracking changes.')
+        self.assertContains(response, 'We recommend completing a Wellbeing Check twice a week.')
+        self.assertContains(response, 'You can retake this anytime. Twice-weekly Wellbeing Checks are a good rhythm for tracking changes.')
+        self.assertNotContains(response, 'supporting_file')
         self.assertNotContains(response, 'Research behind these questions')
 
     def test_intake_page_uses_recent_checkin_prompt_after_submission(self):
@@ -191,8 +317,9 @@ class IntakeFlowTests(TestCase):
         response = self.client.get(reverse('intake:create'))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'We recommend checking in once a week.')
-        self.assertContains(response, 'You last checked in 3 days ago')
+        self.assertContains(response, 'We recommend completing a Wellbeing Check twice a week.')
+        self.assertNotContains(response, 'supporting_file')
+        self.assertContains(response, 'Your last Wellbeing Check was 3 days ago')
 
     def test_intake_page_no_longer_shows_research_references(self):
         self.client.login(username='intakestudent', password='StrongPass123!')
@@ -209,7 +336,7 @@ class IntakeFlowTests(TestCase):
         response = self.client.get(reverse('intake:history'))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'We recommend checking in once a week.')
+        self.assertContains(response, 'We recommend completing a Wellbeing Check twice a week.')
 
     def test_draft_endpoint_persists_payload_for_logged_in_student(self):
         self.client.login(username='intakestudent', password='StrongPass123!')
@@ -248,10 +375,10 @@ class IntakeFlowTests(TestCase):
         response = self.client.get(reverse('intake:create'))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Academic burnout')
-        self.assertContains(response, 'Academic stress and workload')
-        self.assertContains(response, 'Social media usage')
-        self.assertContains(response, 'Sleep patterns and habits')
+        self.assertContains(response, 'Academic Burnout (CBI-Student Version)')
+        self.assertContains(response, 'Academic Stress &amp; Workload (PAS Subset)')
+        self.assertContains(response, 'Social Media Usage (SMAS-6)')
+        self.assertContains(response, 'Sleep Patterns &amp; Habits (Modified Behavioral Sleep Index)')
         self.assertContains(response, '1 - Never')
         self.assertContains(response, '2 - Rarely')
         self.assertContains(response, '3 - Sometimes')

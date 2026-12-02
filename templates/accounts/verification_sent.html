@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="auth-card">
+    <h2>Verify your email</h2>
+    <p>We sent a verification link to {{ email|default:"the email address you entered" }}. You must verify your email before signing in.</p>
+    {% if role == 'teacher' or role == 'counselor' %}
+        <p>After verification, your account will wait for counselor administrator approval.</p>
+    {% endif %}
+    {% if email_printed_to_console %}
+        <p>For local testing, the verification link is printed in the development server console.</p>
+    {% endif %}
+    <p>If the message does not arrive, check your spam folder or request another link.</p>
+    <a class="btn btn-secondary" href="{% url 'resend_verification' %}">Resend verification email</a>
+</div>
+{% endblock %}

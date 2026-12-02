@@ -5,7 +5,7 @@
         <div>
             <span class="eyebrow">{% if is_counselor_review %}Student data{% else %}My data{% endif %}</span>
             <h2>{% if is_counselor_review %}{{ analytics_student.get_full_name|default:analytics_student.username }}'s analytics{% else %}Analytics{% endif %}</h2>
-            <p>{% if is_counselor_review %}Review this student's check-in patterns and support-level history. These insights are not a medical diagnosis.{% else %}Review patterns in your own check-in history. These insights are for reflection and are not a medical diagnosis.{% endif %}</p>
+            <p>{% if is_counselor_review %}Review this student's Wellbeing Check patterns and support-level history. These insights are not a medical diagnosis.{% else %}Review patterns in your own Wellbeing Check history. These insights are for reflection and are not a medical diagnosis.{% endif %}</p>
         </div>
     </div>
 
@@ -16,11 +16,11 @@
                 <strong class="badge-{{ latest.stress_level|lower }}">{{ latest.stress_level }}</strong>
             </div>
             <div class="analytics-stat">
-                <span>Check-ins completed</span>
+                <span>Wellbeing Checks completed</span>
                 <strong>{{ checkin_count }}</strong>
             </div>
             <div class="analytics-stat">
-                <span>Latest check-in</span>
+                <span>Latest Wellbeing Check</span>
                 <strong>{{ latest.created_at|date:"M d, Y" }}</strong>
             </div>
         </div>
@@ -36,8 +36,8 @@
                 {% endif %}
             </div>
             <p class="analytics-muted">
-                This offline research result is based on {% if is_counselor_review %}this student's{% else %}your{% endif %} previous check-ins.
-                It is not a diagnosis, does not replace your official check-in result,
+                This offline research result is based on {% if is_counselor_review %}this student's{% else %}your{% endif %} previous Wellbeing Checks.
+                It is not a diagnosis, does not replace your official Wellbeing Check result,
                 and does not trigger alerts.
             </p>
             {% if model_prediction %}
@@ -54,11 +54,10 @@
                         </div>
                     {% endfor %}
                 </div>
-                <small class="analytics-model-warning">{{ model_prediction.warning }}</small>
             {% elif model_unavailable %}
-                <p class="analytics-muted">The offline research model is not available in this app environment.</p>
+                <p class="analytics-muted">{{ model_unavailable_message }}</p>
             {% else %}
-                <p class="analytics-muted">Complete at least two check-ins to see an experimental result.</p>
+                <p class="analytics-muted">{{ model_history_message }}</p>
             {% endif %}
         </section>
 
@@ -78,7 +77,7 @@
                         {% if factor.change is not None %}
                             <small>
                                 {% if factor.change > 0 %}{{ factor.change }} higher{% elif factor.change < 0 %}{{ factor.change|stringformat:"d"|slice:"1:" }} lower{% else %}No change{% endif %}
-                                than your previous check-in
+                                than your previous Wellbeing Check
                             </small>
                         {% endif %}
                     </div>
@@ -105,8 +104,8 @@
         </section>
     {% else %}
         <div class="empty-state">
-            <h3>Your analytics will appear after your first check-in.</h3>
-            <p>Complete a check-in to start tracking your personal support-level and factor trends.</p>
+            <h3>Your analytics will appear after your first Wellbeing Check.</h3>
+            <p>Complete a Wellbeing Check to start tracking your personal support-level and factor trends.</p>
         </div>
     {% endif %}
 </div>

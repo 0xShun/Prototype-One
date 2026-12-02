@@ -3,3 +3,5 @@ pywebpush==2.5.0
 lightgbm==4.7.0
 scikit-learn==1.9.1
 joblib==1.6.0
+google-api-python-client>=2.150,<3
+google-auth-oauthlib>=1.2,<2

@@ -18,6 +18,10 @@ from django.contrib import admin
 from django.urls import include, path
 from .views import about, home, more, offline_page, service_worker_js
 
+handler404 = 'studentsense.views.page_not_found'
+handler403 = 'studentsense.views.permission_denied'
+handler400 = 'studentsense.views.bad_request'
+
 urlpatterns = [
     path('', home, name='home'),
     path('more/', more, name='more'),

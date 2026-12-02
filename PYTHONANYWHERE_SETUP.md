@@ -32,10 +32,31 @@ In PythonAnywhere, set these in the Web app environment (or in the WSGI file if 
 - `WEBPUSH_VAPID_PUBLIC_KEY`: public key used by browser push subscriptions
 - `WEBPUSH_VAPID_PRIVATE_KEY`: private VAPID key, keep this secret
 - `WEBPUSH_VAPID_SUBJECT`: administrator contact, for example `mailto:admin@school.edu`
+- `EMAIL_BACKEND`: `accounts.email_backend.GmailApiEmailBackend`
+- `DEFAULT_FROM_EMAIL`: `StudentSense <studentsense953@gmail.com>`
+- `GMAIL_OAUTH_TOKEN_FILE`: absolute path to the private Gmail OAuth token file
 
 If you later add a custom domain, append it to both host/origin values.
 
 Generate a VAPID key pair in the project virtual environment with `vapid --gen --json`. Store the public and private keys in the PythonAnywhere environment or WSGI configuration, never in Git. If push keys are not configured, in-app notifications continue to work and browser push stays disabled.
+
+New accounts must verify their email before signing in. Teacher and counselor
+accounts additionally require counselor-administrator approval after email
+verification. The Gmail OAuth client and token files are secrets; do not commit
+them to Git or place them in a public static/media directory.
+
+Authorize the Gmail account locally using the Desktop app client JSON:
+
+```bash
+python manage.py authorize_gmail --client-secrets /path/to/client_secret.json
+```
+
+Securely transfer the generated `gmail-oauth-token.json` to a private location
+on PythonAnywhere, restrict its permissions to the application user, and set
+`GMAIL_OAUTH_TOKEN_FILE` to that absolute path. The PythonAnywhere app does not
+need the client-secret JSON to send mail. If the Google OAuth consent screen
+remains in external testing mode, its refresh token may expire after seven
+days; reauthorize and replace the token if delivery stops.
 
 ## 4) Create the Web app (Manual config)
 
@@ -74,12 +95,18 @@ python manage.py migrate
 python manage.py collectstatic --noinput
 ```
 
-Running `migrate` also creates the `counselor_demo` login for demo access:
+Running `migrate` creates or renames the main counselor account for demo access:
 
-- Username: `counselor_demo`
+- Username: `counselor_admin`
 - Password: `StrongPass123!`
 
-If you already migrated once before pulling this update, run `python manage.py migrate` again after updating the repo so the new seed migration runs.
+If you already have `counselor_demo`, the migration renames the same account to `counselor_admin` without changing its password or associated records. If both usernames already exist, resolve the conflict before running the migration. Change the demo password before using the app with real users.
+
+Students, teachers, and counselors can choose their account type on the registration page. Only `counselor_admin` can approve teacher and counselor accounts through **Staff approvals**; new staff accounts cannot sign in until their email is verified and they are approved. The page can also disable teachers, but does not disable approved counselors because they may have assigned cases or appointments.
+
+Counselors can edit or delete an upcoming availability occurrence from its calendar day, including a booked appointment today that has not started. A booked time change keeps the appointment booked and sends the student a conversation message and notification; deleting it cancels the booking and notifies the student. Changes to older recurring rules apply only to the selected date.
+
+Open conversations and the message list check for updates approximately every three seconds; the message badge checks every fifteen seconds on other pages. Updates pause in background tabs and retry after connection failures. This uses ordinary Django requests and works locally and on PythonAnywhere; run `collectstatic` and reload the web app after deploying the JavaScript.
 
 ## 7) Static files mapping in Web tab
 

@@ -9,8 +9,7 @@
             </div>
             <div class="schedule-calendar__legend" aria-label="Calendar legend">
                 <span><i class="schedule-dot schedule-dot--available"></i>Available</span>
-                <span><i class="schedule-dot schedule-dot--booked"></i>Booked</span>
-                <span><i class="schedule-dot schedule-dot--unavailable"></i>Unavailable</span>
+                <span><i class="schedule-dot schedule-dot--booked"></i>Unavailable</span>
             </div>
         </div>
         <div class="month-calendar-layout">
@@ -23,6 +22,9 @@
                             <div class="schedule-event schedule-event--{{ event.kind }}">
                                 <strong>{{ event.label }}</strong>
                                 <span>{{ event.detail }}</span>
+                                {% if event.editable %}
+                                    <a class="btn btn-secondary" href="{% url 'counselor:availability_occurrence' event.rule_id %}?date={{ selected_date|date:'Y-m-d' }}">Edit or delete</a>
+                                {% endif %}
                             </div>
                         {% endfor %}
                     </div>

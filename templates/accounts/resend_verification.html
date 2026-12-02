@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="auth-card">
+    <h2>Resend verification email</h2>
+    <p>Enter the email address used when registering. If an unverified account exists for it, we will send another link.</p>
+    <form method="post">
+        {% csrf_token %}
+        {{ form.as_p }}
+        <button class="btn btn-primary" type="submit">Send verification link</button>
+    </form>
+</div>
+{% endblock %}

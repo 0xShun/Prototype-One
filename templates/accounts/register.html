@@ -3,9 +3,19 @@
 {% block content %}
 <div class="auth-card">
     <h2>Create your account</h2>
-    <p>Set up your StudentSense profile and begin your first check-in.</p>
+    <p>All accounts require email verification. Teacher and counselor accounts also require counselor administrator approval.</p>
+    <form method="get" id="registration-role-form">
+        <label for="registration-role">Account type</label>
+        <select id="registration-role" name="role">
+            <option value="student" {% if role == 'student' %}selected{% endif %}>Student</option>
+            <option value="teacher" {% if role == 'teacher' %}selected{% endif %}>Teacher</option>
+            <option value="counselor" {% if role == 'counselor' %}selected{% endif %}>Counselor</option>
+        </select>
+        <noscript><button type="submit" class="btn btn-secondary">Choose account type</button></noscript>
+    </form>
     <form method="post">
         {% csrf_token %}
+        <input type="hidden" name="role" value="{{ role }}">
         {% for field in form %}
             <p{% if field.name == 'program' %} id="strand-field"{% endif %}>
                 {{ field.label_tag }} {{ field }}
@@ -17,5 +27,10 @@
         <button class="btn btn-primary" type="submit">Register</button>
     </form>
 </div>
-<script src="{% static 'student-registration.js' %}"></script>
+<script>
+    document.getElementById('registration-role').addEventListener('change', function () {
+        document.getElementById('registration-role-form').submit();
+    });
+</script>
+{% if role == 'student' %}<script src="{% static 'student-registration.js' %}"></script>{% endif %}
 {% endblock %}

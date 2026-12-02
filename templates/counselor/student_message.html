@@ -11,11 +11,14 @@
                         <p>Private counselor conversation</p>
                     </div>
                 </div>
-                <div class="chat-room__status">{{ contact_request.status }}</div>
+                <div class="chat-room__header-actions">
+                    <div class="chat-room__status">{{ contact_request.status }}</div>
+                    {% include 'counselor/_chat_refresh_button.html' %}
+                </div>
             </div>
-            <div class="chat-room__messages" id="chat-messages">
+            <div class="chat-room__messages" id="chat-messages" data-live-thread="{{ contact_request.id }}" data-live-role="Counselor">
                 {% for message in messages %}
-                    <div class="chat-row {% if message.is_system %}chat-row--system{% elif message.sender == 'Counselor' %}chat-row--outgoing{% else %}chat-row--incoming{% endif %}">
+                    <div data-message-id="{{ message.id }}" data-message-date="{{ message.created_at|date:'Y-m-d' }}" class="chat-row {% if message.is_system %}chat-row--system{% elif message.sender == 'Counselor' %}chat-row--outgoing{% else %}chat-row--incoming{% endif %}">
                         <div class="chat-bubble{% if message.is_system %} chat-bubble--system {{ message.system_style }}{% endif %}">
                             <div class="chat-bubble__meta">
                                 <span>{{ message.sender }}</span>

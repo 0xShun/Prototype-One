@@ -1,0 +1,70 @@
+{
+  "labels": [
+    "Low",
+    "Moderate",
+    "High"
+  ],
+  "features": [
+    "academic_burnout_score",
+    "academic_stress_score",
+    "social_media_score",
+    "sleep_patterns_score"
+  ],
+  "questions": [
+    "q1",
+    "q2",
+    "q3",
+    "q4",
+    "q5",
+    "q6",
+    "q7",
+    "q8",
+    "q9",
+    "q10",
+    "q11",
+    "q12",
+    "q13",
+    "q14",
+    "q15",
+    "q16",
+    "q17",
+    "q18",
+    "q19",
+    "q20",
+    "q21",
+    "q22"
+  ],
+  "questionnaire_version": 2,
+  "random_seed": 20261113,
+  "training_rows": 12000,
+  "samples_per_label": 4000,
+  "training_class_counts": {
+    "Low": 4000,
+    "Moderate": 4000,
+    "High": 4000
+  },
+  "sampling_method": "Equal samples per scoring label selected from uniformly generated 1-5 response patterns.",
+  "evaluation_rows": 2400,
+  "evaluation_metrics": {
+    "accuracy": 0.9991666666666666,
+    "balanced_accuracy": 0.9991666666666666,
+    "confusion_matrix": [
+      [
+        800,
+        0,
+        0
+      ],
+      [
+        2,
+        798,
+        0
+      ],
+      [
+        0,
+        0,
+        800
+      ]
+    ]
+  },
+  "training_note": "Synthetic responses labeled by the StudentSense questionnaire scoring rules, sampled equally across labels. Metrics measure reproduction of those rules only; probabilities are not real-world prevalence estimates and do not validate student wellbeing outcomes or clinical use."
+}

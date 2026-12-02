@@ -12,7 +12,7 @@ from intake.models import Result
 
 
 class Command(BaseCommand):
-    help = 'Send each counselor one weekly in-app digest of students with elevated check-in results.'
+    help = 'Send each counselor one weekly in-app digest of students with elevated Wellbeing Check results.'
 
     def handle(self, *args, **options):
         today = timezone.localdate()
@@ -38,7 +38,7 @@ class Command(BaseCommand):
             ):
                 elevated_students.append(student)
 
-        counselors = get_user_model().objects.filter(studentprofile__is_counselor=True)
+        counselors = get_user_model().objects.filter(studentprofile__is_counselor=True, is_active=True)
         sent_count = 0
         for counselor in counselors:
             if not elevated_students:
@@ -52,7 +52,7 @@ class Command(BaseCommand):
                 counselor,
                 kind=UserNotification.Kind.WEEKLY_DIGEST,
                 title='Weekly elevated support update',
-                body=f'{len(elevated_students)} students had an elevated check-in result last week. Sign in to StudentSense to review the dashboard.',
+                body=f'{len(elevated_students)} students had an elevated Wellbeing Check result last week. Sign in to StudentSense to review the dashboard.',
                 target_url='/counselor/dashboard/',
             )
             sent_count += 1

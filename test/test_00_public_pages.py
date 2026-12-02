@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from django.conf import settings
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 
@@ -10,8 +10,8 @@ class PublicPageTests(TestCase):
         response = self.client.get(reverse('home'))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Check in with')
-        self.assertContains(response, 'yourself.')
+        self.assertContains(response, 'Start a')
+        self.assertContains(response, 'Wellbeing Check.')
         self.assertContains(response, 'Create an account')
         self.assertContains(response, 'Sign in')
         self.assertContains(response, 'About the platform')
@@ -26,6 +26,42 @@ class PublicPageTests(TestCase):
         self.assertContains(response, 'rel="manifest"')
         self.assertContains(response, 'name="theme-color"')
         self.assertContains(response, 'serviceWorker')
+        self.assertContains(response, 'rel="icon"')
+
+    @override_settings(DEBUG=False, ALLOWED_HOSTS=['testserver'])
+    def test_friendly_error_pages_preserve_status_and_reason(self):
+        from .helpers import create_student
+
+        response = self.client.get('/not-a-real-page/')
+        self.assertContains(response, 'Page not found', status_code=404)
+        self.assertContains(response, 'Back to home', status_code=404)
+        response = self.client.get(reverse('register'), {'role': 'invalid'})
+        self.assertContains(response, 'Choose a valid account type.', status_code=400)
+        self.assertContains(response, 'Back to home', status_code=400)
+        response = self.client.get(
+            reverse('register'), {'role': 'invalid'},
+            HTTP_SEC_FETCH_DEST='empty', HTTP_ACCEPT='text/html,application/xhtml+xml',
+        )
+        self.assertContains(response, 'Back to home', status_code=400)
+        response = self.client.get(
+            reverse('register'), {'role': 'invalid'},
+            HTTP_SEC_FETCH_DEST='empty', HTTP_ACCEPT='*/*',
+        )
+        self.assertNotContains(response, 'Back to home', status_code=400)
+        self.client.force_login(create_student('errorstudent'))
+        response = self.client.get(reverse('counselor:dashboard'))
+        self.assertContains(response, 'You do not have permission', status_code=403)
+        self.assertContains(response, 'Back to home', status_code=403)
+        response = self.client.get(reverse('counselor:dashboard'), HTTP_ACCEPT='application/json')
+        self.assertEqual(response.status_code, 403)
+        self.assertNotContains(response, 'Back to home', status_code=403)
+        response = self.client.post(reverse('register'), {'role': 'invalid'})
+        self.assertEqual(response.status_code, 400)
+        self.assertNotContains(response, 'Back to home', status_code=400)
+        response = self.client.post(
+            reverse('register'), {'role': 'invalid'}, HTTP_SEC_FETCH_DEST='document',
+        )
+        self.assertContains(response, 'Back to home', status_code=400)
 
     def test_service_worker_supports_offline_fallback(self):
         service_worker_path = Path(settings.BASE_DIR) / 'static' / 'sw.js'

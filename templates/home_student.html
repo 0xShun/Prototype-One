@@ -4,19 +4,19 @@
     <div>
         <span class="eyebrow">Your wellbeing space</span>
         <h1>How are you feeling today?</h1>
-        <p>Take a moment. You can check in whenever you need.</p>
+        <p>Take a moment. You can complete a Wellbeing Check whenever you need.</p>
         <div class="hero-actions">
-            <a class="btn btn-primary" href="{% url 'intake:create' %}">Start a check-in</a>
+            <a class="btn btn-primary" href="{% url 'intake:create' %}">Start a Wellbeing Check</a>
         </div>
     </div>
     <div class="hero-panel">
         <div class="banner-card">
-            <span class="banner-label">Latest check-in</span>
+            <span class="banner-label">Latest Wellbeing Check</span>
             {% if latest_result %}
                 <h2>{{ latest_result.stress_level }} support level</h2>
                 <p>See your latest result and suggested next steps.</p>
             {% else %}
-                <h2>Your first check-in is ready</h2>
+                <h2>Your first Wellbeing Check is ready</h2>
                 <p>It only takes a few minutes.</p>
             {% endif %}
         </div>

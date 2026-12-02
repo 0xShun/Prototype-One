@@ -64,6 +64,7 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
+    'studentsense.middleware.FriendlyPageErrorsMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
@@ -132,6 +133,16 @@ USE_TZ = True
 WEBPUSH_VAPID_PUBLIC_KEY = os.getenv('WEBPUSH_VAPID_PUBLIC_KEY', '')
 WEBPUSH_VAPID_PRIVATE_KEY = os.getenv('WEBPUSH_VAPID_PRIVATE_KEY', '')
 WEBPUSH_VAPID_SUBJECT = os.getenv('WEBPUSH_VAPID_SUBJECT', 'mailto:admin@studentsense.local')
+
+EMAIL_BACKEND = os.getenv(
+    'EMAIL_BACKEND',
+    'django.core.mail.backends.console.EmailBackend' if DEBUG else 'accounts.email_backend.GmailApiEmailBackend',
+)
+DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'StudentSense <studentsense953@gmail.com>')
+GMAIL_OAUTH_CLIENT_FILE = os.getenv('GMAIL_OAUTH_CLIENT_FILE', '')
+GMAIL_OAUTH_TOKEN_FILE = Path(os.getenv('GMAIL_OAUTH_TOKEN_FILE', str(BASE_DIR / 'gmail-oauth-token.json')))
+EMAIL_VERIFICATION_TOKEN_MAX_AGE = int(os.getenv('EMAIL_VERIFICATION_TOKEN_MAX_AGE', str(60 * 60 * 24)))
+EMAIL_VERIFICATION_RESEND_COOLDOWN = int(os.getenv('EMAIL_VERIFICATION_RESEND_COOLDOWN', '60'))
 
 
 # Static files (CSS, JavaScript, Images)

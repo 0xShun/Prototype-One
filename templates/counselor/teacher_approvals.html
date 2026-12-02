@@ -1,44 +1,148 @@
 {% extends 'base.html' %}
 {% block content %}
-<div class="form-card teacher-approvals-page">
-    <h2>Teacher approvals</h2>
-    <p>Activate teacher accounts to grant access to teacher tools. New teacher registrations start disabled.</p>
-    {% if teachers %}
-        <div class="table-wrap">
-            <table class="approval-table">
-                <thead>
-                    <tr>
-                        <th scope="col">Username</th>
-                        <th scope="col">First name</th>
-                        <th scope="col">Last name</th>
-                        <th scope="col">Email</th>
-                        <th scope="col">Status</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for teacher in teachers %}
-                        <tr>
-                            <td data-label="Username">{{ teacher.username }}</td>
-                            <td data-label="First name">{{ teacher.first_name|default:"-" }}</td>
-                            <td data-label="Last name">{{ teacher.last_name|default:"-" }}</td>
-                            <td data-label="Email">{{ teacher.email|default:"-" }}</td>
-                            <td data-label="Status">
-                                <form method="post" class="teacher-status-form">
-                                    {% csrf_token %}
-                                    <input type="hidden" name="teacher_id" value="{{ teacher.id }}">
-                                    <select name="status" aria-label="Status for {{ teacher.username }}" onchange="this.form.submit()">
-                                        <option value="active" {% if teacher.studentprofile.is_teacher_approved %}selected{% endif %}>Active</option>
-                                        <option value="disabled" {% if not teacher.studentprofile.is_teacher_approved %}selected{% endif %}>Disabled</option>
-                                    </select>
-                                </form>
-                            </td>
-                        </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+<div class="teacher-approvals-page">
+    <header class="staff-approvals-header">
+        <span class="eyebrow">Staff access</span>
+        <h1>Staff approvals</h1>
+        <p>Review staff registrations and manage access to teacher and counselor tools.</p>
+    </header>
+
+    <section class="staff-approval-summary" aria-label="Staff account totals">
+        <div class="staff-approval-summary__item staff-approval-summary__item--pending">
+            <span>Pending</span>
+            <strong>{{ pending_count }}</strong>
         </div>
+        <div class="staff-approval-summary__item staff-approval-summary__item--active">
+            <span>Active</span>
+            <strong>{{ active_count }}</strong>
+        </div>
+        <div class="staff-approval-summary__item staff-approval-summary__item--disabled">
+            <span>Disabled</span>
+            <strong>{{ disabled_count }}</strong>
+        </div>
+    </section>
+
+    {% if staff %}
+        <section class="staff-approval-toolbar" aria-label="Filter staff accounts">
+            <label class="staff-approval-filter staff-approval-filter--search" for="staff-search">
+                <span>Search staff</span>
+                <input id="staff-search" type="search" placeholder="Name, username, or email">
+            </label>
+            <label class="staff-approval-filter" for="staff-role-filter">
+                <span>Role</span>
+                <select id="staff-role-filter">
+                    <option value="all">All roles</option>
+                    <option value="teacher">Teachers</option>
+                    <option value="counselor">Counselors</option>
+                </select>
+            </label>
+            <label class="staff-approval-filter" for="staff-status-filter">
+                <span>Status</span>
+                <select id="staff-status-filter">
+                    <option value="all">All statuses</option>
+                    <option value="pending">Pending</option>
+                    <option value="active">Active</option>
+                    <option value="disabled">Disabled</option>
+                </select>
+            </label>
+        </section>
+
+        <section class="staff-approval-grid" aria-label="Staff accounts">
+            {% for member in staff %}
+                <article
+                    class="staff-approval-card"
+                    data-staff-card
+                    data-role="{% if member.studentprofile.is_teacher %}teacher{% else %}counselor{% endif %}"
+                    data-status="{{ member.staff_approval_status }}"
+                    data-search="{{ member.username }} {{ member.first_name }} {{ member.last_name }} {{ member.email }}"
+                >
+                    <div class="staff-approval-card__header">
+                        <span class="staff-approval-avatar" aria-hidden="true">{{ member.first_name|default:member.username|first|upper }}{{ member.last_name|first|upper }}</span>
+                        <div class="staff-approval-card__identity">
+                            <h2>{{ member.get_full_name|default:member.username }}</h2>
+                            <p>@{{ member.username }}</p>
+                        </div>
+                        <span class="staff-approval-status staff-approval-status--{{ member.staff_approval_status }}">
+                            {{ member.staff_approval_status|title }}
+                        </span>
+                    </div>
+
+                    <div class="staff-approval-card__details">
+                        <span class="staff-approval-role">
+                            {% if member.studentprofile.is_teacher %}Teacher{% else %}Counselor{% endif %}
+                        </span>
+                        <span>{{ member.email|default:"No email provided" }}</span>
+                        <span>Email {% if member.email_is_verified %}verified{% else %}not verified{% endif %}</span>
+                        <span>Joined {{ member.date_joined|date:"M j, Y" }}</span>
+                    </div>
+
+                    {% if member.staff_approval_status == 'active' %}
+                        <form
+                            method="post"
+                            class="staff-approval-action"
+                            data-confirm="Disable access for {{ member.username }}? They will lose access to staff tools."
+                        >
+                            {% csrf_token %}
+                            <input type="hidden" name="staff_id" value="{{ member.id }}">
+                            <input type="hidden" name="status" value="disabled">
+                            <button type="submit" class="btn btn-secondary">Disable access</button>
+                        </form>
+                    {% elif not member.email_is_verified %}
+                        <p class="staff-approval-action">Waiting for email verification. Approval will be available once the email is confirmed.</p>
+                    {% else %}
+                        <form method="post" class="staff-approval-action">
+                            {% csrf_token %}
+                            <input type="hidden" name="staff_id" value="{{ member.id }}">
+                            <input type="hidden" name="status" value="active">
+                            <button type="submit" class="btn btn-primary">
+                                {% if member.staff_approval_status == 'pending' %}Approve account{% else %}Reactivate account{% endif %}
+                            </button>
+                        </form>
+                    {% endif %}
+                </article>
+            {% endfor %}
+            <p class="staff-approval-empty" data-staff-filter-empty hidden>No staff accounts match those filters.</p>
+        </section>
     {% else %}
-        <p>No teacher accounts have been registered.</p>
+        <p class="staff-approval-empty">No staff accounts have been registered.</p>
     {% endif %}
 </div>
+
+<script>
+    const staffSearch = document.getElementById('staff-search');
+    const staffRoleFilter = document.getElementById('staff-role-filter');
+    const staffStatusFilter = document.getElementById('staff-status-filter');
+    const staffCards = Array.from(document.querySelectorAll('[data-staff-card]'));
+    const noStaffMatches = document.querySelector('[data-staff-filter-empty]');
+
+    const filterStaffCards = () => {
+        const searchTerm = staffSearch.value.trim().toLowerCase();
+        let visibleCount = 0;
+        staffCards.forEach((card) => {
+            const matches = card.dataset.search.toLowerCase().includes(searchTerm)
+                && (staffRoleFilter.value === 'all' || card.dataset.role === staffRoleFilter.value)
+                && (staffStatusFilter.value === 'all' || card.dataset.status === staffStatusFilter.value);
+            card.hidden = !matches;
+            visibleCount += Number(matches);
+        });
+        if (noStaffMatches) {
+            noStaffMatches.hidden = visibleCount > 0;
+        }
+    };
+
+    [staffSearch, staffRoleFilter, staffStatusFilter].forEach((control) => {
+        if (control) {
+            control.addEventListener('input', filterStaffCards);
+            control.addEventListener('change', filterStaffCards);
+        }
+    });
+
+    document.querySelectorAll('.staff-approval-action[data-confirm]').forEach((form) => {
+        form.addEventListener('submit', (event) => {
+            if (!window.confirm(form.dataset.confirm)) {
+                event.preventDefault();
+            }
+        });
+    });
+</script>
 {% endblock %}
