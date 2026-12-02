@@ -25,6 +25,8 @@ The current StudentSense application now uses the collected MBI-SS responses to 
 
 The eventual trained model is a separate step. Its input data will be the custom StudentSense fields, while its target will be created from approved MBI-SS scoring. SHAP will then explain how each custom input contributed to the model's predicted support band.
 
+The current result flow's SHAP-selected advice is an interim explanation of its deterministic scoring rules, not a trained or validated prediction model. It calculates exact Shapley values over the four area bands, using the theoretical distribution from all 1-5 response patterns as the reference, and selects reviewed advice for elevated areas with positive attribution to the current support band. The available LightGBM artifact is trained on synthetic responses labeled by these same rules, so it is not used for student-facing recommendations. This interim explanation does not establish causes or clinical risk; trained-model SHAP remains gated on the approved data and validation process below.
+
 ### Public-data prototype status
 
 A technical prototype was trained from the Hugging Face dataset `eliel2003/student-burnout-analysis2026`, using its 2,000-row sample. The source documentation identifies the data as synthetic and licensed MIT. It does not contain MBI-SS responses or the exact StudentSense custom-input schema, so it is stored locally under `data/public/` and excluded from Git.

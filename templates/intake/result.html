@@ -74,14 +74,23 @@
                 <p class="result-model-panel__pending">{{ model_history_message }}</p>
             {% endif %}
         </div>
-        <section class="result-recommendations">
-            <h3>Suggested support</h3>
-            <ul class="list-stack">
-                {% for recommendation in recommendations %}
-                    <li><strong>{{ recommendation.factor_name }}</strong>: {{ recommendation.tip_text }}</li>
+        {% if recommendations %}
+            <section class="result-recommendations">
+                <h3>Suggested support</h3>
+                <p class="result-recommendations__intro">These suggestions are selected from the areas that most influenced your result using SHAP, a way to explain the scoring rules. SHAP does not tell you what caused how you feel. Choose one small idea that feels manageable.</p>
+                {% regroup recommendations by factor_name as recommendations_by_factor %}
+                {% for group in recommendations_by_factor %}
+                    <div class="result-recommendations__group">
+                        <h4>{{ group.grouper|title }}</h4>
+                        <ul class="list-stack">
+                            {% for recommendation in group.list %}
+                                <li>{{ recommendation.tip_text }}</li>
+                            {% endfor %}
+                        </ul>
+                    </div>
                 {% endfor %}
-            </ul>
-        </section>
+            </section>
+        {% endif %}
         {% if result.intake_response.supporting_file %}
             <p><a class="text-link" href="{% url 'intake:supporting_file_download' result.intake_response.id %}">Download your supporting file</a></p>
         {% endif %}

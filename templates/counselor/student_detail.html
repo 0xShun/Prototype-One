@@ -64,11 +64,15 @@
                     
                     <div class="result-recommendations">
                         <h5>Recommendations</h5>
-                        <ul class="rec-list">
-                            {% for rec in result.recommendations.all %}
-                                <li><strong>{{ rec.factor_name }}</strong>: {{ rec.tip_text }}</li>
-                            {% endfor %}
-                        </ul>
+                        {% regroup result.recommendations.all|dictsort:"factor_name" by factor_name as recommendations_by_factor %}
+                        {% for group in recommendations_by_factor %}
+                            <strong>{{ group.grouper|title }}</strong>
+                            <ul class="rec-list">
+                                {% for rec in group.list %}
+                                    <li>{{ rec.tip_text }}</li>
+                                {% endfor %}
+                            </ul>
+                        {% endfor %}
                     </div>
                     {% if result.intake_response.supporting_file %}
                         <a class="text-link" href="{% url 'intake:supporting_file_download' result.intake_response.id %}">Download supporting file</a>

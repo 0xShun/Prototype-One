@@ -24,8 +24,9 @@
                         </div>
                         <p>{{ result.summary }}</p>
                         <div class="timeline-factors">
-                            {% for factor in result.recommendations.all %}
-                                <span class="factor-tag">{{ factor.factor_name }}</span>
+                            {% regroup result.recommendations.all|dictsort:"factor_name" by factor_name as recommendations_by_factor %}
+                            {% for factor_group in recommendations_by_factor %}
+                                <span class="factor-tag">{{ factor_group.grouper }}</span>
                             {% endfor %}
                         </div>
                     </div>

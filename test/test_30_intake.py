@@ -15,7 +15,15 @@ from django.utils import timezone
 from intake.models import IntakeDraft, IntakeResponse, Result
 from counselor.models import ContactMessage, StudentContactRequest
 from accounts.models import UserNotification
-from intake.views import _generate_survey_result
+from intake.views import (
+    _generate_survey_result,
+    _support_level_for_bands,
+    _survey_band,
+)
+from recommendations.shap_service import (
+    exact_shapley_values,
+    support_factor_shap_values,
+)
 
 from .helpers import create_counselor, create_result_for_student, create_student
 
@@ -212,6 +220,121 @@ class IntakeFlowTests(TestCase):
         self.assertContains(response, 'Average response per question (1–5)')
         self.assertNotContains(response, 'Academic burnout: 28/35')
         self.assertContains(response, 'class="result-recommendations"')
+
+    def test_exact_shapley_values_share_interaction_and_add_up(self):
+        background = {
+            'burnout': (('Low', 0.5), ('High', 0.5)),
+            'workload': (('Low', 0.5), ('High', 0.5)),
+        }
+        shap_values = exact_shapley_values(
+            {'burnout': 'High', 'workload': 'High'},
+            background,
+            lambda values: 'High'
+            if all(value == 'High' for value in values.values())
+            else 'Low',
+        )
+
+        self.assertAlmostEqual(shap_values['burnout'], 0.375)
+        self.assertAlmostEqual(shap_values['workload'], 0.375)
+        self.assertAlmostEqual(sum(shap_values.values()), 0.75)
+
+    def test_multiple_checkins_match_expected_levels_graph_and_shap_selected_tips(self):
+        self.client.force_login(self.student)
+        scenarios = (
+            (
+                'Low',
+                1,
+                [11 / 7, 1.0, 1.0, 1.0],
+                'M 60 153.1 L 155 172.0 L 250 172.0 L 345 172.0',
+            ),
+            (
+                'Moderate',
+                3,
+                [3.0, 3.0, 3.0, 3.0],
+                'M 60 106.0 L 155 106.0 L 250 106.0 L 345 106.0',
+            ),
+            (
+                'High',
+                5,
+                [31 / 7, 5.0, 5.0, 5.0],
+                'M 60 58.9 L 155 40.0 L 250 40.0 L 345 40.0',
+            ),
+        )
+        suggestions_by_level = {}
+
+        for expected_level, answer, expected_averages, expected_line in scenarios:
+            response = self.client.post(
+                reverse('intake:create'),
+                {f'q{i}': answer for i in range(1, 23)},
+            )
+            self.assertEqual(response.status_code, 302)
+
+            result = Result.objects.filter(
+                intake_response__student=self.student,
+            ).latest('created_at')
+            self.assertEqual(result.stress_level, expected_level)
+            self.assertEqual(result.intake_response.survey_version, 2)
+
+            result_page = self.client.get(reverse('intake:result'))
+            chart = result_page.context['result_area_chart']
+            for factor, expected_average in zip(chart['factors'], expected_averages):
+                self.assertAlmostEqual(factor['average'], expected_average)
+            self.assertEqual(chart['line_path'], expected_line)
+
+            suggestions = {}
+            for item in result_page.context['recommendations']:
+                suggestions.setdefault(item.factor_name, []).append(item.tip_text)
+            self.assertEqual(
+                sum(len(tips) for tips in suggestions.values()),
+                len(suggestions) * 3,
+            )
+            if expected_level != 'Low':
+                _, elevated_factors, _, bands = _generate_survey_result(
+                    result.intake_response
+                )
+                shap_values = support_factor_shap_values(
+                    bands,
+                    {
+                        'academic burnout': 7,
+                        'academic stress and workload': 5,
+                        'social media usage': 6,
+                        'sleep patterns and habits': 4,
+                    },
+                    _survey_band,
+                    _support_level_for_bands,
+                )
+                expected_recommendation_factors = sorted(
+                    (
+                        factor for factor in elevated_factors
+                        if shap_values[factor] > 1e-12
+                    ),
+                    key=shap_values.__getitem__,
+                    reverse=True,
+                )
+                self.assertEqual(list(suggestions), expected_recommendation_factors)
+                self.assertTrue(suggestions)
+                self.assertEqual(
+                    set(suggestions),
+                    set(expected_recommendation_factors),
+                )
+                self.assertTrue(all(
+                    len(tips) == 3 and len(set(tips)) == 3
+                    for tips in suggestions.values()
+                ))
+                for factor, tips in suggestions.items():
+                    self.assertContains(
+                        result_page,
+                        f'<h4>{factor.title()}</h4>',
+                        html=True,
+                    )
+                    for tip in tips:
+                        self.assertContains(result_page, tip)
+                suggestions_by_level[expected_level] = suggestions
+            else:
+                self.assertEqual(suggestions, {})
+
+        self.assertTrue(suggestions_by_level['Moderate'])
+        self.assertTrue(suggestions_by_level['High'])
 
     def test_analytics_does_not_compare_scores_across_questionnaire_versions(self):
         create_result_for_student(self.student, stress_level='Low', days_ago=3)

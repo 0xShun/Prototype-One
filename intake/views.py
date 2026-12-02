@@ -11,6 +11,7 @@ from django.utils import timezone
 from django.urls import reverse
 
 from recommendations.models import Recommendation
+from recommendations.shap_service import support_factor_shap_values
 from accounts.notifications import notify_user
 from counselor.models import ContactMessage, StudentContactRequest
 
@@ -44,18 +45,7 @@ def _generate_survey_result(intake):
         'social media usage': _survey_band(intake.social_media_score, 6),
         'sleep patterns and habits': _survey_band(intake.sleep_patterns_score, 4),
     }
-    high_concern = [name for name, band in bands.items() if band == 'High']
-    moderate_concern = [name for name, band in bands.items() if band == 'Moderate']
-
-    if len(high_concern) >= 2 or (
-        bands['academic burnout'] == 'High'
-        and bands['academic stress and workload'] in {'Moderate', 'High'}
-    ):
-        stress_level = 'High'
-    elif high_concern or len(moderate_concern) >= 2:
-        stress_level = 'Moderate'
-    else:
-        stress_level = 'Low'
+    stress_level = _support_level_for_bands(bands)
 
     factors = [name for name, band in bands.items() if band in {'Moderate', 'High'}]
     if stress_level == 'High':
@@ -67,14 +57,71 @@ def _generate_survey_result(intake):
     return stress_level, factors, summary, bands
 
 
-def _recommendations_for_survey(factors):
+def _support_level_for_bands(bands):
+    high_concern = [name for name, band in bands.items() if band == 'High']
+    moderate_concern = [name for name, band in bands.items() if band == 'Moderate']
+    if len(high_concern) >= 2 or (
+        bands['academic burnout'] == 'High'
+        and bands['academic stress and workload'] in {'Moderate', 'High'}
+    ):
+        stress_level = 'High'
+    elif high_concern or len(moderate_concern) >= 2:
+        stress_level = 'Moderate'
+    else:
+        stress_level = 'Low'
+    return stress_level
+
+
+def _recommendations_for_survey(factors, bands, survey_version):
     guidance = {
-        'academic burnout': 'Try a short breathing exercise, plan brief rest breaks, and talk with student support if exhaustion continues.',
-        'academic stress and workload': 'Break schoolwork into smaller steps, prioritize deadlines, and ask a teacher or counselor for help with workload pressure.',
-        'social media usage': 'Set a small notification-free study window and protect your sleep from late-night scrolling.',
-        'sleep patterns and habits': 'Try a consistent wind-down routine and keep phones and computers away from your bed before sleep.',
+        'academic burnout': (
+            'Try a short breathing exercise, plan brief rest breaks, and talk with student support if exhaustion continues.',
+            'Pick one school task to pause or break into a smaller step, then take a short rest before continuing.',
+            'If school feels exhausting for more than a few days, tell a trusted adult, teacher, or counselor what has been hardest.',
+        ),
+        'academic stress and workload': (
+            'Break schoolwork into smaller steps, prioritize deadlines, and ask a teacher or counselor for help with workload pressure.',
+            'Write down what is due next and choose one small task to start with.',
+            'If several deadlines feel hard to manage, ask a teacher or counselor what to prioritize or where you can get help.',
+        ),
+        'social media usage': (
+            'Set a small notification-free study window and protect your sleep from late-night scrolling.',
+            'Try leaving your phone out of reach during one short study session and checking it during a planned break.',
+            'If online time is affecting your mood or sleep, consider a gentle time limit and talk with someone you trust.',
+        ),
+        'sleep patterns and habits': (
+            'Try a consistent wind-down routine and keep phones and computers away from your bed before sleep.',
+            'Aim for a similar bedtime and wake-up time when your school schedule allows.',
+            'Make the last part of the day calmer with a quiet activity, and avoid caffeine late in the day.',
+        ),
     }
-    return [(factor, guidance[factor]) for factor in factors if factor in guidance]
+    block_item_counts = {
+        'academic burnout': (
+            7 if survey_version >= CURRENT_SURVEY_VERSION else 5
+        ),
+        'academic stress and workload': 5,
+        'social media usage': 6,
+        'sleep patterns and habits': 4,
+    }
+    shap_values = support_factor_shap_values(
+        bands,
+        block_item_counts,
+        _survey_band,
+        _support_level_for_bands,
+    )
+    factors = sorted(
+        (
+            factor for factor in factors
+            if shap_values[factor] > 1e-12
+        ),
+        key=shap_values.__getitem__,
+        reverse=True,
+    )
+    return [
+        (factor, tip_text)
+        for factor in factors
+        for tip_text in guidance.get(factor, ())
+    ]
 
 
 def _checkin_prompt_for(user, latest=None):
@@ -187,7 +234,11 @@ def create_intake(request):
                 factors=json.dumps(factors),
                 summary=summary,
             )
-            for factor, tip_text in _recommendations_for_survey(factors):
+            for factor, tip_text in _recommendations_for_survey(
+                factors,
+                bands,
+                intake.survey_version,
+            ):
                 Recommendation.objects.create(
                     result=result,
                     factor_name=factor,
@@ -278,7 +329,7 @@ def result_view(request):
         .order_by('-created_at')
     )
     latest = results[0] if results else None
-    recommendations = latest.recommendations.all() if latest else []
+    recommendations = latest.recommendations.order_by('pk') if latest else []
     counselor_assigned = (
         latest.support_requests.filter(assigned_counselor__isnull=False).exists()
         if latest else False
