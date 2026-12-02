@@ -65,6 +65,17 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.get_by_role('button', name='Log in').click()
         self.page.wait_for_url(f'{self.live_server_url}/')
 
+    def test_student_bottom_navigation_stays_on_one_row(self):
+        student = create_student('bottomnavstudent')
+        self.login_as(student.username)
+
+        item_positions = self.page.locator('.bottom-nav a').evaluate_all(
+            'items => items.map(item => item.getBoundingClientRect().top)'
+        )
+
+        self.assertEqual(len(item_positions), 5)
+        self.assertEqual(len({round(position) for position in item_positions}), 1)
+
     def verification_url_for(self, username):
         email_message = next(message for message in reversed(mail.outbox) if username in message.body)
         match = re.search(r'https?://\S+', email_message.body)

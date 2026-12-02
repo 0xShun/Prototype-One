@@ -3295,8 +3295,9 @@ input:focus, select:focus, textarea:focus { outline: 2px solid rgba(20, 33, 61, 
   backdrop-filter: blur(16px);
 }
 
-.bottom-nav--five {
+.bottom-nav.bottom-nav--five {
   grid-template-columns: repeat(5, minmax(0, 1fr));
+  column-gap: 0.15rem;
 }
 
 .bottom-nav a {
