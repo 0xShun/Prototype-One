@@ -19,16 +19,36 @@
             <h3>Summary</h3>
             <p>{{ result.summary }}</p>
         </div>
-        <div class="result-details">
+        <section class="result-details">
             <h3>Wellbeing Check area scores</h3>
             <p>These scores summarize your answers on the 1–5 scale. They are support information, not a diagnosis.</p>
-            <ul class="list-stack">
-                <li>Academic burnout: {{ result.intake_response.academic_burnout_score }}/{{ result.intake_response.survey_block_maxima.academic_burnout }}</li>
-                <li>Academic stress and workload: {{ result.intake_response.academic_stress_score }}/{{ result.intake_response.survey_block_maxima.academic_stress }}</li>
-                <li>Social media usage: {{ result.intake_response.social_media_score }}/{{ result.intake_response.survey_block_maxima.social_media }}</li>
-                <li>Sleep patterns and habits: {{ result.intake_response.sleep_patterns_score }}/{{ result.intake_response.survey_block_maxima.sleep_patterns }}</li>
-            </ul>
-        </div>
+            {% if result_area_chart %}
+                <div class="result-score-chart">
+                    <p class="result-score-chart__scale">Average response per question (1–5)</p>
+                    <svg viewBox="0 0 400 270" role="img" aria-label="{{ result_area_chart.aria_label }}">
+                        <title>Wellbeing Check average scores by area</title>
+                        <path class="result-score-chart__area" d="{{ result_area_chart.area_path }}"></path>
+                        <g class="result-score-chart__grid" aria-hidden="true">
+                            {% for tick in result_area_chart.ticks %}
+                                <line x1="37" y1="{{ tick.y }}" x2="370" y2="{{ tick.y }}"></line>
+                                <text x="28" y="{{ tick.y }}">{{ tick.value }}</text>
+                            {% endfor %}
+                        </g>
+                        <path class="result-score-chart__line" d="{{ result_area_chart.line_path }}"></path>
+                        {% for factor in result_area_chart.factors %}
+                            <g class="result-score-chart__point">
+                                <circle cx="{{ factor.x }}" cy="{{ factor.y }}" r="5"></circle>
+                                <text class="result-score-chart__value" x="{{ factor.x }}" y="{{ factor.value_y }}">{{ factor.average|floatformat:1 }}</text>
+                                <text class="result-score-chart__category" x="{{ factor.x }}" y="232">
+                                    <tspan x="{{ factor.x }}" dy="0">{{ factor.chart_label_lines.0 }}</tspan>
+                                    <tspan x="{{ factor.x }}" dy="15">{{ factor.chart_label_lines.1 }}</tspan>
+                                </text>
+                            </g>
+                        {% endfor %}
+                    </svg>
+                </div>
+            {% endif %}
+        </section>
         <div class="result-model-panel">
             <h3>Possible next support level</h3>
             {% if model_prediction %}
@@ -54,14 +74,14 @@
                 <p class="result-model-panel__pending">{{ model_history_message }}</p>
             {% endif %}
         </div>
-        <div>
+        <section class="result-recommendations">
             <h3>Suggested support</h3>
             <ul class="list-stack">
                 {% for recommendation in recommendations %}
                     <li><strong>{{ recommendation.factor_name }}</strong>: {{ recommendation.tip_text }}</li>
                 {% endfor %}
             </ul>
-        </div>
+        </section>
         {% if result.intake_response.supporting_file %}
             <p><a class="text-link" href="{% url 'intake:supporting_file_download' result.intake_response.id %}">Download your supporting file</a></p>
         {% endif %}

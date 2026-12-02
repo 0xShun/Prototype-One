@@ -164,15 +164,54 @@ class IntakeFlowTests(TestCase):
         self.assertContains(response, 'Complete at least 2 Wellbeing Checks to see an estimated result')
         self.assertNotContains(response, 'Initial model support signal')
 
-    def test_new_result_displays_versioned_block_maxima(self):
+    def test_new_result_chart_uses_current_version_block_maxima(self):
         intake, _ = create_result_for_student(self.student, stress_level='High')
         intake.survey_version = 2
         intake.save(update_fields=['survey_version'])
         self.client.force_login(self.student)
         response = self.client.get(reverse('intake:result'))
-        self.assertContains(response, f'Academic burnout: {intake.academic_burnout_score}/35')
+
+        self.assertEqual(response.status_code, 200)
+        burnout = response.context['result_area_chart']['factors'][0]
+        self.assertAlmostEqual(burnout['average'], intake.academic_burnout_score / 7)
+        self.assertContains(response, 'Academic burnout')
+        self.assertNotContains(
+            response,
+            f'Academic burnout: {intake.academic_burnout_score}/35',
+        )
         self.assertContains(response, 'Possible next support level')
         self.assertContains(response, 'Complete at least 2 Wellbeing Checks to see an estimated result')
+
+    def test_result_page_renders_area_chart_with_average_scores_on_five_point_scale(self):
+        intake, _ = create_result_for_student(self.student, stress_level='Moderate')
+        intake.survey_version = 2
+        for question_number in range(1, 23):
+            setattr(intake, f'q{question_number}', 3)
+        for question_number in (1, 2, 3, 5, 6, 7):
+            setattr(intake, f'q{question_number}', 4)
+        intake.q4 = 2
+        for question_number in range(8, 13):
+            setattr(intake, f'q{question_number}', 2)
+        for question_number in range(13, 19):
+            setattr(intake, f'q{question_number}', 3)
+        for question_number in range(19, 23):
+            setattr(intake, f'q{question_number}', 5)
+        intake.save()
+        self.client.force_login(self.student)
+
+        response = self.client.get(reverse('intake:result'))
+
+        self.assertEqual(response.status_code, 200)
+        chart = response.context['result_area_chart']
+        self.assertEqual(
+            [factor['average'] for factor in chart['factors']],
+            [4.0, 2.0, 3.0, 5.0],
+        )
+        self.assertEqual(chart['line_path'], 'M 60 73.0 L 155 139.0 L 250 106.0 L 345 40.0')
+        self.assertContains(response, 'result-score-chart__area')
+        self.assertContains(response, 'Average response per question (1–5)')
+        self.assertNotContains(response, 'Academic burnout: 28/35')
+        self.assertContains(response, 'class="result-recommendations"')
 
     def test_analytics_does_not_compare_scores_across_questionnaire_versions(self):
         create_result_for_student(self.student, stress_level='Low', days_ago=3)

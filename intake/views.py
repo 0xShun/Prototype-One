@@ -287,9 +287,86 @@ def result_view(request):
         'result': latest,
         'recommendations': recommendations,
         'counselor_assigned': counselor_assigned,
+        'result_area_chart': (
+            _result_area_chart_data(latest.intake_response) if latest else None
+        ),
     }
     context.update(_next_support_model_context(results))
     return render(request, 'intake/result.html', context)
+
+
+def _result_area_chart_data(intake):
+    definitions = (
+        (
+            'Academic burnout',
+            'academic_burnout_score',
+            'academic_burnout',
+            ('Academic', 'burnout'),
+        ),
+        (
+            'Academic stress and workload',
+            'academic_stress_score',
+            'academic_stress',
+            ('Academic stress', '& workload'),
+        ),
+        (
+            'Social media usage',
+            'social_media_score',
+            'social_media',
+            ('Social media', 'usage'),
+        ),
+        (
+            'Sleep patterns and habits',
+            'sleep_patterns_score',
+            'sleep_patterns',
+            ('Sleep patterns', '& habits'),
+        ),
+    )
+    x_positions = (60, 155, 250, 345)
+    chart_top = 40
+    chart_bottom = 205
+    chart_height = chart_bottom - chart_top
+    maxima = intake.survey_block_maxima
+    factors = []
+
+    for (label, score_attribute, maximum_key, chart_label_lines), x in zip(
+        definitions, x_positions
+    ):
+        score = getattr(intake, score_attribute)
+        maximum = maxima[maximum_key]
+        question_count = maximum // 5
+        average = score / question_count
+        y = chart_bottom - average / 5 * chart_height
+        factors.append({
+            'label': label,
+            'chart_label_lines': chart_label_lines,
+            'average': average,
+            'x': x,
+            'y': f'{y:.1f}',
+            'value_y': f'{max(chart_top + 14, y - 10):.1f}',
+        })
+
+    points = ' L '.join(f'{factor["x"]} {factor["y"]}' for factor in factors)
+    area_path = (
+        f'M {factors[0]["x"]} {chart_bottom} '
+        f'L {points} L {factors[-1]["x"]} {chart_bottom} Z'
+    )
+    line_path = f'M {points}'
+    aria_label = 'Average response by area on a scale of 1 to 5: ' + '; '.join(
+        f'{factor["label"]}, {factor["average"]:.1f} out of 5'
+        for factor in factors
+    )
+    ticks = [
+        {'value': value, 'y': f'{chart_bottom - value / 5 * chart_height:.1f}'}
+        for value in range(6)
+    ]
+    return {
+        'factors': factors,
+        'ticks': ticks,
+        'area_path': area_path,
+        'line_path': line_path,
+        'aria_label': aria_label,
+    }
 
 
 @login_required

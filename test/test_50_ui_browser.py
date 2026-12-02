@@ -83,6 +83,25 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.emulate_media(reduced_motion='no-preference')
         self.page.goto(f'{self.live_server_url}/intake/new/')
 
+        question_styles = self.page.locator('.intake-question:visible h3').evaluate(
+            'element => ({'
+            'color: getComputedStyle(element).color,'
+            'background: getComputedStyle(element).backgroundColor,'
+            'weight: getComputedStyle(element).fontWeight'
+            '})'
+        )
+        choice_styles = self.page.locator('.intake-question:visible label').first.evaluate(
+            'element => ({'
+            'background: getComputedStyle(element).backgroundColor,'
+            'weight: getComputedStyle(element).fontWeight'
+            '})'
+        )
+        self.assertEqual(question_styles['color'], 'rgb(20, 33, 61)')
+        self.assertEqual(question_styles['background'], 'rgb(232, 240, 255)')
+        self.assertEqual(question_styles['weight'], '800')
+        self.assertEqual(choice_styles['background'], 'rgb(255, 255, 255)')
+        self.assertLess(int(choice_styles['weight']), int(question_styles['weight']))
+
         last_choice = self.page.locator('input[name="q1"]').nth(4)
         last_choice.scroll_into_view_if_needed()
         scroll_before = self.page.evaluate('window.scrollY')

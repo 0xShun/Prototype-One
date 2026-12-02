@@ -1363,6 +1363,18 @@ h1, h2, h3 { margin-top: 0; }
   margin-bottom: 0.25rem;
   color: var(--accent);
 }
+.intake-question .likert-field > h3 {
+  margin: 0 0 0.85rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid rgba(79, 124, 255, 0.2);
+  border-left: 4px solid var(--accent);
+  border-radius: 12px;
+  background: #e8f0ff;
+  color: var(--text);
+  font-size: 1.08rem;
+  font-weight: 800;
+  line-height: 1.5;
+}
 .intake-section__copy {
   margin: 0 0 0.9rem;
   color: var(--muted);
@@ -1972,6 +1984,82 @@ input:focus, select:focus, textarea:focus { outline: 2px solid rgba(20, 33, 61, 
   border-radius: 16px;
   background: linear-gradient(135deg, rgba(58, 192, 255, 0.08), rgba(79, 124, 255, 0.05));
   border: 1px solid rgba(58, 192, 255, 0.16);
+}
+
+.result-score-chart {
+  margin-top: 1rem;
+}
+
+.result-score-chart__scale {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.result-score-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 0.5rem;
+  overflow: visible;
+  font-family: inherit;
+}
+
+.result-score-chart__grid line {
+  stroke: var(--stroke);
+  stroke-dasharray: 3 4;
+}
+
+.result-score-chart__grid text {
+  fill: var(--muted);
+  font-size: 12px;
+  text-anchor: end;
+  dominant-baseline: middle;
+}
+
+.result-score-chart__area {
+  fill: rgba(79, 124, 255, 0.16);
+}
+
+.result-score-chart__line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.result-score-chart__point circle {
+  fill: var(--panel);
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.result-score-chart__value {
+  fill: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+.result-score-chart__category {
+  fill: var(--muted);
+  font-size: 11px;
+  text-anchor: middle;
+}
+
+.result-recommendations {
+  margin-top: 1.5rem;
+  padding: 1rem;
+  border: 1px solid var(--stroke);
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: 0 6px 18px rgba(20, 33, 61, 0.06);
+}
+
+.result-recommendations h3 {
+  margin-top: 0;
 }
 
 .result-model-panel h3 {
