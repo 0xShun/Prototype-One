@@ -1348,6 +1348,17 @@ h1, h2, h3 { margin-top: 0; }
   background: linear-gradient(135deg, rgba(79, 124, 255, 0.05), rgba(58, 192, 255, 0.04));
   border: 1px solid rgba(79, 124, 255, 0.1);
 }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes intake-step-enter {
+    from { opacity: 0; transform: translateY(0.35rem); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .intake-question:not([hidden]),
+  .intake-final-details:not([hidden]) {
+    animation: intake-step-enter 220ms ease-out both;
+  }
+}
 .intake-section h3 {
   margin-bottom: 0.25rem;
   color: var(--accent);

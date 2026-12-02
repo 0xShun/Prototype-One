@@ -76,6 +76,31 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.assertEqual(len(item_positions), 5)
         self.assertEqual(len({round(position) for position in item_positions}), 1)
 
+    def test_wellbeing_transition_preserves_scroll_and_animates(self):
+        student = create_student('checkinmotionstudent')
+        self.login_as(student.username)
+        self.page.set_viewport_size({"width": 390, "height": 600})
+        self.page.emulate_media(reduced_motion='no-preference')
+        self.page.goto(f'{self.live_server_url}/intake/new/')
+
+        last_choice = self.page.locator('input[name="q1"]').nth(4)
+        last_choice.scroll_into_view_if_needed()
+        scroll_before = self.page.evaluate('window.scrollY')
+        self.assertGreater(scroll_before, 0)
+
+        last_choice.check()
+        self.page.wait_for_function(
+            "document.querySelector('#intake-step-label').textContent === 'Question 2 of 22'"
+        )
+
+        self.assertEqual(self.page.evaluate('window.scrollY'), scroll_before)
+        self.assertEqual(
+            self.page.locator('.intake-question:visible').evaluate(
+                'element => getComputedStyle(element).animationName'
+            ),
+            'intake-step-enter',
+        )
+
     def verification_url_for(self, username):
         email_message = next(message for message in reversed(mail.outbox) if username in message.body)
         match = re.search(r'https?://\S+', email_message.body)

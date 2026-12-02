@@ -65,6 +65,7 @@
     const finalStep = intakeQuestions.length;
 
     const updateStep = (stepIndex) => {
+        const scrollPosition = window.scrollY;
         currentStep = Math.max(0, Math.min(stepIndex, finalStep));
         const isFinalStep = currentStep === finalStep;
         const question = intakeQuestions[currentStep];
@@ -85,9 +86,9 @@
         backButton.hidden = currentStep === 0;
         nextButton.hidden = isFinalStep;
         submitButton.hidden = !isFinalStep;
-        window.scrollTo({ top: 0, behavior: 'auto' });
         const focusTarget = isFinalStep ? finalDetails.querySelector('h3') : question.querySelector('h3');
         focusTarget?.focus({ preventScroll: true });
+        window.scrollTo({ top: scrollPosition, behavior: 'auto' });
     };
 
     if (intakeQuestions.length && finalDetails && backButton && nextButton && submitButton) {
