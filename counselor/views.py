@@ -1201,6 +1201,14 @@ def _calendar_selection(request):
     }
 
 
+def _is_all_day_unavailable(starts_at, ends_at):
+    return (
+        starts_at.time().replace(tzinfo=None) == datetime.min.time()
+        and ends_at.time().replace(tzinfo=None) == datetime.min.time()
+        and ends_at.date() == starts_at.date() + timedelta(days=1)
+    )
+
+
 @counselor_required
 def counselor_availability(request):
     try:
@@ -1336,11 +1344,7 @@ def counselor_availability(request):
             period_start = timezone.localtime(period.starts_at)
             period_end = timezone.localtime(period.ends_at)
             if period_start.date() <= day <= (period_end - timedelta(microseconds=1)).date():
-                is_all_day = (
-                    period_start.time().replace(tzinfo=None) == datetime.min.time()
-                    and period_end.time().replace(tzinfo=None) == datetime.min.time()
-                    and period_end.date() == period_start.date() + timedelta(days=1)
-                )
+                is_all_day = _is_all_day_unavailable(period_start, period_end)
                 events.append({
                     'kind': 'unavailable',
                     'is_all_day': is_all_day,
@@ -1621,9 +1625,16 @@ def _appointment_calendar_days(counselor, dates):
         counselor=counselor,
         ends_at__gte=timezone.now(),
     ))
+    all_day_unavailable_dates = set()
+    for period in unavailable_periods:
+        starts_at = timezone.localtime(period.starts_at)
+        ends_at = timezone.localtime(period.ends_at)
+        if _is_all_day_unavailable(starts_at, ends_at):
+            all_day_unavailable_dates.add(starts_at.date())
     now = timezone.now()
     for day in days:
         date_value = day['date']
+        day['has_all_day_unavailable'] = date_value in all_day_unavailable_dates
         if date_value <= today:
             continue
         for rule in rules:

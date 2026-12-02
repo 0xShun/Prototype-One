@@ -24,7 +24,7 @@
         <span class="month-calendar__weekday" aria-label="Sunday">Sun</span>
         {% for blank in leading_days %}<span aria-hidden="true"></span>{% endfor %}
         {% for day in calendar_days %}
-            <a class="month-calendar__day{% if day.date == selected_date %} month-calendar__day--selected{% endif %}{% if day.date == today %} month-calendar__day--today{% endif %}"
+            <a class="month-calendar__day{% if day.date == selected_date %} month-calendar__day--selected{% endif %}{% if day.date == today %} month-calendar__day--today{% endif %}{% if day.has_all_day_unavailable %} month-calendar__day--all-day-unavailable{% endif %}"
                href="?month={{ month_value }}&amp;date={{ day.date|date:'Y-m-d' }}{% if selected_counselor %}&amp;counselor_id={{ selected_counselor.id }}{% endif %}#selected-day-title"
                aria-label="{{ day.date|date:'l, F j, Y' }}{% if day.has_available %}, available{% endif %}{% if day.has_booked or day.has_unavailable %}, unavailable{% endif %}"
                {% if day.date == selected_date %}aria-current="date"{% endif %}>

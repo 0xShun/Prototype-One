@@ -951,6 +951,8 @@ class CounselorAccessTests(TestCase):
         self.assertTrue(selected_day['has_all_day_unavailable'])
         self.assertEqual(selected_day['events'][0]['label'], 'All day')
         self.assertContains(response, 'This entire day is marked unavailable.')
+        self.assertContains(response, 'month-calendar__day--all-day-unavailable')
+        self.assertContains(response, 'schedule-event--all-day-unavailable')
         self.assertNotContains(
             response,
             '<button class="btn btn-secondary" type="button" data-open-unavailable-day>Mark entire day unavailable</button>',
@@ -966,6 +968,8 @@ class CounselorAccessTests(TestCase):
         })
         self.assertFalse(student_calendar.context['selected_day']['has_available'])
         self.assertTrue(student_calendar.context['selected_day']['has_unavailable'])
+        self.assertTrue(student_calendar.context['selected_day']['has_all_day_unavailable'])
+        self.assertContains(student_calendar, 'month-calendar__day--all-day-unavailable')
         self.assertEqual(
             student_calendar.context['selected_day']['slots'][0]['status'],
             'unavailable',

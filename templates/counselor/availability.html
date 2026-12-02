@@ -19,7 +19,7 @@
                 {% if selected_day.events %}
                     <div class="schedule-day__events">
                         {% for event in selected_day.events %}
-                            <div class="schedule-event schedule-event--{{ event.kind }}">
+                            <div class="schedule-event schedule-event--{{ event.kind }}{% if event.is_all_day %} schedule-event--all-day-unavailable{% endif %}">
                                 <strong>{{ event.label }}</strong>
                                 <span>{{ event.detail }}</span>
                                 {% if event.editable %}

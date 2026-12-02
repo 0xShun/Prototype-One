@@ -4254,6 +4254,14 @@ textarea {
   background: var(--accent);
   color: white;
 }
+.month-calendar__day--all-day-unavailable,
+.month-calendar__day--all-day-unavailable:hover {
+  background: #d97777;
+  color: #fff;
+}
+.month-calendar__day--all-day-unavailable .schedule-dot--unavailable {
+  background: #fff;
+}
 .month-calendar__dots { display: flex; gap: 0.2rem; min-height: 0.4rem; }
 .month-calendar__dots .schedule-dot { width: 0.4rem; height: 0.4rem; }
 .month-calendar__details {
@@ -4269,6 +4277,9 @@ textarea {
 .month-calendar__details .schedule-event--unavailable {
   border-left-color: #d97777;
   background: rgba(217, 119, 119, 0.1);
+}
+.month-calendar__details .schedule-event--all-day-unavailable {
+  border-left: none;
 }
 .month-calendar__details .schedule-book-button {
   min-height: 44px;
