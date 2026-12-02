@@ -87,7 +87,8 @@ class BrowserFlowTests(StaticLiveServerTestCase):
             'element => ({'
             'color: getComputedStyle(element).color,'
             'background: getComputedStyle(element).backgroundColor,'
-            'weight: getComputedStyle(element).fontWeight'
+            'weight: getComputedStyle(element).fontWeight,'
+            'borderLeftWidth: getComputedStyle(element).borderLeftWidth'
             '})'
         )
         choice_styles = self.page.locator('.intake-question:visible label').first.evaluate(
@@ -97,10 +98,19 @@ class BrowserFlowTests(StaticLiveServerTestCase):
             '})'
         )
         self.assertEqual(question_styles['color'], 'rgb(20, 33, 61)')
-        self.assertEqual(question_styles['background'], 'rgb(232, 240, 255)')
+        self.assertEqual(question_styles['background'], 'rgba(0, 0, 0, 0)')
         self.assertEqual(question_styles['weight'], '800')
+        self.assertEqual(question_styles['borderLeftWidth'], '0px')
         self.assertEqual(choice_styles['background'], 'rgb(255, 255, 255)')
         self.assertLess(int(choice_styles['weight']), int(question_styles['weight']))
+        question_width = self.page.locator(
+            '.intake-question:visible .likert-field > div[id^="id_q"]'
+        ).evaluate('element => element.getBoundingClientRect().width')
+        choice_widths = self.page.locator('.intake-question:visible label').evaluate_all(
+            'elements => elements.map(element => element.getBoundingClientRect().width)'
+        )
+        self.assertEqual(len(choice_widths), 5)
+        self.assertTrue(all(abs(width - question_width) < 1 for width in choice_widths))
 
         last_choice = self.page.locator('input[name="q1"]').nth(4)
         last_choice.scroll_into_view_if_needed()
