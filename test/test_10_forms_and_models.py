@@ -106,9 +106,9 @@ class IntakeFormTests(TestCase):
         self.assertEqual(
             [field.label for _, _, fields in blocks for field in fields],
             [
-                'Q1. Do you feel worn out at the end of the working day?',
-                'Q2. Are you exhausted in the morning at the thought of another day at work?',
-                'Q3. Do you feel that every working hour is tiring for you?',
+                'Q1. Do you feel worn out at the end of the school day?',
+                'Q2. Are you exhausted in the morning at the thought of another day at school?',
+                'Q3. Do you feel that every school hour is tiring for you?',
                 'Q4. Do you have enough energy for family and friends during leisure time?',
                 'Q5. Are your studies emotionally exhausting?',
                 'Q6. Do your studies frustrate you?',
@@ -130,11 +130,17 @@ class IntakeFormTests(TestCase):
                 'Q22. How often do you use your phone or computer while lying in bed immediately before going to sleep?',
             ],
         )
-        self.assertEqual(len(form.fields), 24)
-        self.assertEqual(
-            form.fields['q22'].label,
-            'Q22. How often do you use your phone or computer while lying in bed immediately before going to sleep?',
-        )
+        self.assertEqual(len(form.fields), 23)
+
+    def test_new_responses_use_the_current_questionnaire_scoring(self):
+        form = IntakeResponseForm({f'q{i}': 3 for i in range(1, 23)})
+        self.assertTrue(form.is_valid(), form.errors)
+
+        response = form.save(commit=False)
+
+        self.assertEqual(response.survey_version, CURRENT_SURVEY_VERSION)
+        self.assertEqual(response.academic_burnout_score, 21)
+        self.assertEqual(response.academic_stress_score, 15)
 
     def test_new_questionnaire_versions_reverse_score_positive_burnout_item(self):
         low_energy = IntakeResponse(survey_version=CURRENT_SURVEY_VERSION, **{
@@ -151,7 +157,7 @@ class IntakeFormTests(TestCase):
 
     def test_legacy_questionnaire_scores_keep_their_original_ranges(self):
         response = IntakeResponse(survey_version=LEGACY_SURVEY_VERSION, **{
-            f'q{i}': 5 for i in range(1, 23)
+            f'q{i}': 5 for i in range(1, 21)
         })
         self.assertEqual(response.academic_burnout_score, 25)
         self.assertEqual(response.academic_stress_score, 25)

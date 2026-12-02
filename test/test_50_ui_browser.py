@@ -83,6 +83,15 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.emulate_media(reduced_motion='no-preference')
         self.page.goto(f'{self.live_server_url}/intake/new/')
 
+        self.assertIn('Question 1 of 22', self.page.locator('#intake-step-label').inner_text())
+        self.assertEqual(
+            self.page.locator('.intake-progress__track').get_attribute('aria-valuemax'),
+            '22',
+        )
+        self.assertEqual(
+            self.page.locator('.intake-question:visible h3').inner_text(),
+            'Q1. Do you feel worn out at the end of the school day?',
+        )
         question_styles = self.page.locator('.intake-question:visible h3').evaluate(
             'element => ({'
             'color: getComputedStyle(element).color,'

@@ -36,9 +36,9 @@ SURVEY_BLOCKS = [
 ]
 
 QUESTION_LABELS = {
-    'q1': 'Q1. Do you feel worn out at the end of the working day?',
-    'q2': 'Q2. Are you exhausted in the morning at the thought of another day at work?',
-    'q3': 'Q3. Do you feel that every working hour is tiring for you?',
+    'q1': 'Q1. Do you feel worn out at the end of the school day?',
+    'q2': 'Q2. Are you exhausted in the morning at the thought of another day at school?',
+    'q3': 'Q3. Do you feel that every school hour is tiring for you?',
     'q4': 'Q4. Do you have enough energy for family and friends during leisure time?',
     'q5': 'Q5. Are your studies emotionally exhausting?',
     'q6': 'Q6. Do your studies frustrate you?',
@@ -98,6 +98,10 @@ class IntakeResponseForm(forms.ModelForm):
             (title, description, [self[name] for name in field_names])
             for title, description, field_names in SURVEY_BLOCKS
         ]
+
+    @property
+    def question_count(self):
+        return len(QUESTION_LABELS)
 
     def save(self, commit=True):
         self.instance.survey_version = CURRENT_SURVEY_VERSION

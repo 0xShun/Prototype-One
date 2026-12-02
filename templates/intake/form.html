@@ -14,10 +14,10 @@
         {% csrf_token %}
         <div class="intake-progress" aria-live="polite">
             <div class="intake-progress__label">
-                <span id="intake-step-label">Question 1 of 22</span>
+                <span id="intake-step-label">Question 1 of {{ form.question_count }}</span>
                 <span id="intake-step-percent">5%</span>
             </div>
-            <div class="intake-progress__track" role="progressbar" aria-valuemin="1" aria-valuemax="22" aria-valuenow="1" aria-label="Wellbeing Check progress">
+            <div class="intake-progress__track" role="progressbar" aria-valuemin="1" aria-valuemax="{{ form.question_count }}" aria-valuenow="1" aria-label="Wellbeing Check progress">
                 <span id="intake-progress-bar"></span>
             </div>
             <p class="intake-progress__section" id="intake-section-label">Academic Burnout (CBI-Student Version)</p>
