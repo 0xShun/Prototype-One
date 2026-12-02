@@ -913,6 +913,127 @@ class CounselorAccessTests(TestCase):
         self.assertTrue(response.context['selected_day']['has_unavailable'])
         self.assertEqual(response.context['selected_day']['slots'][0]['availability'], rule)
 
+    def test_counselor_can_mark_entire_future_day_unavailable(self):
+        day = timezone.localdate() + timedelta(days=7)
+        rule = CounselorAvailability.objects.create(
+            counselor=self.counselor,
+            weekday=day.weekday(),
+            start_time=time(13),
+            end_time=time(14),
+            effective_from=day,
+            effective_until=day,
+        )
+        self.client.force_login(self.counselor)
+        calendar_url = (
+            f'{reverse("counselor:availability")}?month={day:%Y-%m}&date={day:%Y-%m-%d}'
+        )
+        calendar_response = self.client.get(calendar_url)
+        self.assertContains(calendar_response, 'Mark entire day unavailable')
+        self.assertContains(calendar_response, 'id="unavailable-day-modal"')
+
+        response = self.client.post(calendar_url, {
+            'save_unavailable_day': '1',
+            'unavailable_day': day.isoformat(),
+        })
+
+        self.assertRedirects(response, calendar_url)
+        period = CounselorUnavailableTime.objects.get(counselor=self.counselor)
+        expected_start = timezone.make_aware(datetime.combine(day, time.min))
+        expected_end = timezone.make_aware(datetime.combine(day + timedelta(days=1), time.min))
+        self.assertEqual(period.starts_at, expected_start)
+        self.assertEqual(period.ends_at, expected_end)
+        self.assertEqual(period.reason, 'Unavailable all day')
+
+        response = self.client.get(calendar_url)
+        selected_day = response.context['selected_day']
+        self.assertTrue(selected_day['has_unavailable'])
+        self.assertFalse(selected_day['has_available'])
+        self.assertTrue(selected_day['has_all_day_unavailable'])
+        self.assertEqual(selected_day['events'][0]['label'], 'All day')
+        self.assertContains(response, 'This entire day is marked unavailable.')
+        self.assertNotContains(
+            response,
+            '<button class="btn btn-secondary" type="button" data-open-unavailable-day>Mark entire day unavailable</button>',
+        )
+        self.assertNotContains(response, 'class="btn btn-primary schedule-day__add-slot"')
+        self.assertContains(response, 'Remove unavailable time')
+
+        self.client.force_login(self.high_student)
+        student_calendar = self.client.get(reverse('counselor:appointment_calendar'), {
+            'counselor_id': self.counselor.pk,
+            'month': day.strftime('%Y-%m'),
+            'date': day.isoformat(),
+        })
+        self.assertFalse(student_calendar.context['selected_day']['has_available'])
+        self.assertTrue(student_calendar.context['selected_day']['has_unavailable'])
+        self.assertEqual(
+            student_calendar.context['selected_day']['slots'][0]['status'],
+            'unavailable',
+        )
+
+        stale_booking = self.client.post(reverse('counselor:book_appointment'), {
+            'availability_id': rule.pk,
+            'starts_at': expected_start.replace(hour=13).isoformat(),
+        })
+        self.assertEqual(stale_booking.status_code, 302)
+        self.assertFalse(AppointmentBooking.objects.filter(
+            student=self.high_student,
+            status=AppointmentBooking.Status.BOOKED,
+        ).exists())
+
+        self.client.force_login(self.counselor)
+        remove_response = self.client.post(
+            f'{reverse("counselor:delete_unavailable_time", args=[period.pk])}'
+            f'?month={day:%Y-%m}&date={day:%Y-%m-%d}',
+        )
+        self.assertRedirects(remove_response, calendar_url)
+        self.assertFalse(CounselorUnavailableTime.objects.filter(pk=period.pk).exists())
+
+    def test_counselor_cannot_mark_booked_appointment_day_unavailable(self):
+        day = timezone.localdate() + timedelta(days=7)
+        rule = CounselorAvailability.objects.create(
+            counselor=self.counselor,
+            weekday=day.weekday(),
+            start_time=time(13),
+            end_time=time(14),
+            effective_from=day,
+            effective_until=day,
+        )
+        starts_at = timezone.make_aware(datetime.combine(day, time(13)))
+        booking = AppointmentBooking.objects.create(
+            student=self.high_student,
+            counselor=self.counselor,
+            availability=rule,
+            starts_at=starts_at,
+            ends_at=starts_at + timedelta(hours=1),
+        )
+        self.client.force_login(self.counselor)
+
+        calendar_url = (
+            f'{reverse("counselor:availability")}?month={day:%Y-%m}&date={day:%Y-%m-%d}'
+        )
+        invalid_date_response = self.client.post(calendar_url, {
+            'save_unavailable_day': '1',
+            'unavailable_day': f'{day.year}-02-31',
+        })
+        self.assertEqual(invalid_date_response.status_code, 200)
+        self.assertContains(invalid_date_response, 'Choose a valid future date to mark unavailable.')
+        self.assertFalse(CounselorUnavailableTime.objects.filter(counselor=self.counselor).exists())
+
+        response = self.client.post(calendar_url, {
+            'save_unavailable_day': '1',
+            'unavailable_day': day.isoformat(),
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Manage the appointment before marking the whole day unavailable.')
+        self.assertEqual(response.context['unavailable_day_error'], (
+            'This day has a booked student appointment. Manage the appointment before marking the whole day unavailable.'
+        ))
+        self.assertFalse(CounselorUnavailableTime.objects.filter(counselor=self.counselor).exists())
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, AppointmentBooking.Status.BOOKED)
+
     def test_calendar_shows_past_bookings_but_not_same_day_as_available(self):
         today = timezone.localdate()
         yesterday = today - timedelta(days=1)

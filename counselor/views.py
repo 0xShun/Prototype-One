@@ -1207,8 +1207,15 @@ def counselor_availability(request):
         calendar_context = _calendar_selection(request)
     except ValueError as exc:
         return HttpResponseBadRequest(str(exc))
-    availability_form = CounselorAvailabilityForm(request.POST or None, counselor=request.user, prefix='availability')
-    unavailable_form = CounselorUnavailableTimeForm(request.POST or None, prefix='unavailable')
+    availability_form = CounselorAvailabilityForm(
+        request.POST if 'save_availability' in request.POST else None,
+        counselor=request.user,
+        prefix='availability',
+    )
+    unavailable_form = CounselorUnavailableTimeForm(
+        request.POST if 'save_unavailable' in request.POST else None,
+        prefix='unavailable',
+    )
     if request.method == 'POST' and 'save_availability' in request.POST:
         with transaction.atomic():
             _lock_counselor_schedule(request.user.pk)
@@ -1229,6 +1236,61 @@ def counselor_availability(request):
                         rule.save()
                         messages.success(request, 'One-time availability saved.')
                         return redirect(f'{reverse("counselor:availability")}?month={rule.effective_from:%Y-%m}&date={rule.effective_from:%Y-%m-%d}')
+    unavailable_day_error = ''
+    if request.method == 'POST' and 'save_unavailable_day' in request.POST:
+        try:
+            day = parse_date(request.POST.get('unavailable_day', ''))
+        except ValueError:
+            day = None
+        if (
+            day is None
+            or day <= timezone.localdate()
+            or day != calendar_context['selected_date']
+        ):
+            unavailable_day_error = 'Choose a valid future date to mark unavailable.'
+        else:
+            local_timezone = timezone.get_current_timezone()
+            starts_at = timezone.make_aware(
+                datetime.combine(day, datetime.min.time()),
+                local_timezone,
+            )
+            ends_at = timezone.make_aware(
+                datetime.combine(day + timedelta(days=1), datetime.min.time()),
+                local_timezone,
+            )
+            with transaction.atomic():
+                _lock_counselor_schedule(request.user.pk)
+                has_booking = AppointmentBooking.objects.filter(
+                    counselor=request.user,
+                    status=AppointmentBooking.Status.BOOKED,
+                    starts_at__lt=ends_at,
+                    ends_at__gt=starts_at,
+                ).exists()
+                if has_booking:
+                    unavailable_day_error = (
+                        'This day has a booked student appointment. Manage the appointment before marking the whole day unavailable.'
+                    )
+                else:
+                    day_already_blocked = CounselorUnavailableTime.objects.filter(
+                        counselor=request.user,
+                        starts_at__lte=starts_at,
+                        ends_at__gte=ends_at,
+                    ).exists()
+                    if not day_already_blocked:
+                        CounselorUnavailableTime.objects.create(
+                            counselor=request.user,
+                            starts_at=starts_at,
+                            ends_at=ends_at,
+                            reason='Unavailable all day',
+                        )
+                    messages.success(
+                        request,
+                        'This day is marked unavailable.' if not day_already_blocked
+                        else 'This day is already marked unavailable.',
+                    )
+                    return redirect(
+                        f'{reverse("counselor:availability")}?month={day:%Y-%m}&date={day:%Y-%m-%d}'
+                    )
     if request.method == 'POST' and 'save_unavailable' in request.POST:
         with transaction.atomic():
             _lock_counselor_schedule(request.user.pk)
@@ -1274,10 +1336,20 @@ def counselor_availability(request):
             period_start = timezone.localtime(period.starts_at)
             period_end = timezone.localtime(period.ends_at)
             if period_start.date() <= day <= (period_end - timedelta(microseconds=1)).date():
+                is_all_day = (
+                    period_start.time().replace(tzinfo=None) == datetime.min.time()
+                    and period_end.time().replace(tzinfo=None) == datetime.min.time()
+                    and period_end.date() == period_start.date() + timedelta(days=1)
+                )
                 events.append({
                     'kind': 'unavailable',
+                    'is_all_day': is_all_day,
+                    'unavailable_id': period.pk,
                     'starts_at': period_start,
-                    'label': f'{period_start.strftime("%I:%M %p").lstrip("0")} to {period_end.strftime("%I:%M %p").lstrip("0")}',
+                    'label': 'All day' if is_all_day else (
+                        f'{period_start.strftime("%I:%M %p").lstrip("0")} to '
+                        f'{period_end.strftime("%I:%M %p").lstrip("0")}'
+                    ),
                     'detail': period.reason or 'Unavailable',
                 })
         for booking in bookings:
@@ -1327,12 +1399,17 @@ def counselor_availability(request):
             'has_available': any(event['kind'] == 'available' for event in events),
             'has_booked': any(event['kind'] == 'booked' for event in events),
             'has_unavailable': any(event['kind'] == 'unavailable' for event in events),
+            'has_all_day_unavailable': any(
+                event['kind'] == 'unavailable' and event['is_all_day']
+                for event in events
+            ),
         })
 
     return render(request, 'counselor/availability.html', {
         **calendar_context,
         'availability_form': availability_form,
         'unavailable_form': unavailable_form,
+        'unavailable_day_error': unavailable_day_error,
         'rules': rules,
         'unavailable_periods': unavailable_periods,
         'bookings': [booking for booking in bookings if booking.starts_at >= timezone.now()],
@@ -1484,6 +1561,15 @@ def delete_unavailable_time(request, unavailable_id):
     period = get_object_or_404(CounselorUnavailableTime, id=unavailable_id, counselor=request.user)
     period.delete()
     messages.success(request, 'The unavailable time was removed.')
+    month_value = request.GET.get('month', '')
+    try:
+        selected_date = parse_date(request.GET.get('date', ''))
+    except ValueError:
+        selected_date = None
+    if selected_date and month_value == selected_date.strftime('%Y-%m'):
+        return redirect(
+            f'{reverse("counselor:availability")}?month={month_value}&date={selected_date:%Y-%m-%d}'
+        )
     return redirect('counselor:availability')
 
 

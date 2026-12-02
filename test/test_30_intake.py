@@ -561,13 +561,12 @@ class IntakeFlowTests(TestCase):
         self.assertContains(response, 'Academic Stress &amp; Workload (PAS Subset)')
         self.assertContains(response, 'Social Media Usage (SMAS-6)')
         self.assertContains(response, 'Sleep Patterns &amp; Habits (Modified Behavioral Sleep Index)')
-        self.assertContains(response, '1 - Never')
-        self.assertContains(response, '2 - Rarely')
-        self.assertContains(response, '3 - Sometimes')
-        self.assertContains(response, '4 - Often')
-        self.assertContains(response, '5 - Very often')
+        self.assertContains(response, '1 = Never / Strongly Disagree')
+        self.assertContains(response, '2 = Seldom / Disagree')
+        self.assertContains(response, '3 = Sometimes / Neutral')
+        self.assertContains(response, '4 = Often / Agree')
+        self.assertContains(response, '5 = Always / Strongly Agree')
         self.assertNotContains(response, 'Use this scale for every question')
-        self.assertNotContains(response, '1 = Never / Strongly Disagree')
 
     def test_student_can_download_own_supporting_file(self):
         intake, _ = create_result_for_student(self.student, stress_level='Moderate')

@@ -138,7 +138,8 @@ not lost by accident.
 ### 3.8.1 The check-in
 
 Each check-in has **20 questions**, each answered on a five-point scale:
-**1 – Never, 2 – Rarely, 3 – Sometimes, 4 – Often, 5 – Very often.** The
+**1 = Never / Strongly Disagree, 2 = Seldom / Disagree, 3 = Sometimes / Neutral,
+4 = Often / Agree, 5 = Always / Strongly Agree.** The
 questions are grouped into four areas that are adapted from published student
 wellbeing scales.
 

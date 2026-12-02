@@ -25,6 +25,12 @@
                                 {% if event.editable %}
                                     <a class="btn btn-secondary" href="{% url 'counselor:availability_occurrence' event.rule_id %}?date={{ selected_date|date:'Y-m-d' }}">Edit or delete</a>
                                 {% endif %}
+                                {% if event.unavailable_id %}
+                                    <form method="post" action="{% url 'counselor:delete_unavailable_time' event.unavailable_id %}?month={{ month_value }}&amp;date={{ selected_date|date:'Y-m-d' }}">
+                                        {% csrf_token %}
+                                        <button class="btn btn-secondary" type="submit" onclick="return confirm('Remove this unavailable time?')">Remove unavailable time</button>
+                                    </form>
+                                {% endif %}
                             </div>
                         {% endfor %}
                     </div>
@@ -32,7 +38,12 @@
                     <p>No events for this day.</p>
                 {% endif %}
                 {% if selected_day.is_selectable %}
-                    <button class="btn btn-primary schedule-day__add-slot" type="button" data-date="{{ selected_date|date:'Y-m-d' }}">Add availability</button>
+                    {% if selected_day.has_all_day_unavailable %}
+                        <p>This entire day is marked unavailable.</p>
+                    {% else %}
+                        <button class="btn btn-primary schedule-day__add-slot" type="button" data-date="{{ selected_date|date:'Y-m-d' }}">Add availability</button>
+                        <button class="btn btn-secondary" type="button" data-open-unavailable-day>Mark entire day unavailable</button>
+                    {% endif %}
                 {% else %}
                     <p>Availability can only be added for future dates.</p>
                 {% endif %}
@@ -75,6 +86,26 @@
             </div>
         </form>
     </dialog>
+    <dialog class="schedule-modal" id="unavailable-day-modal" aria-labelledby="unavailable-day-modal-title">
+        <form method="post" class="schedule-modal__content">
+            {% csrf_token %}
+            <div class="schedule-modal__header">
+                <div>
+                    <span class="eyebrow">Update your schedule</span>
+                    <h3 id="unavailable-day-modal-title">Mark the entire day unavailable?</h3>
+                </div>
+                <button class="schedule-modal__close" type="button" data-close-unavailable-day aria-label="Close dialog">&times;</button>
+            </div>
+            <p>Students will not be able to book any availability on:</p>
+            <p><strong>{{ selected_date|date:"l, F j, Y" }}</strong></p>
+            {% if unavailable_day_error %}<p class="form-error" role="alert">{{ unavailable_day_error }}</p>{% endif %}
+            <input type="hidden" name="unavailable_day" value="{{ selected_date|date:'Y-m-d' }}">
+            <div class="schedule-modal__actions">
+                <button class="btn btn-secondary" type="button" data-close-unavailable-day>Cancel</button>
+                <button class="btn btn-primary" type="submit" name="save_unavailable_day">Mark unavailable</button>
+            </div>
+        </form>
+    </dialog>
 </div>
 <script>
     (() => {
@@ -83,6 +114,7 @@
         const dateField = document.getElementById('id_availability-effective_from');
         const untilField = document.getElementById('id_availability-effective_until');
         const weekdayField = document.getElementById('id_availability-weekday');
+        const unavailableModal = document.getElementById('unavailable-day-modal');
         if (!modal || !dateField || !untilField || !weekdayField) {
             return;
         }
@@ -114,9 +146,23 @@
                 modal.close();
             }
         });
+        document.querySelectorAll('[data-open-unavailable-day]').forEach((button) => {
+            button.addEventListener('click', () => unavailableModal.showModal());
+        });
+        document.querySelectorAll('[data-close-unavailable-day]').forEach((button) => {
+            button.addEventListener('click', () => unavailableModal.close());
+        });
+        unavailableModal.addEventListener('click', (event) => {
+            if (event.target === unavailableModal) {
+                unavailableModal.close();
+            }
+        });
         {% if availability_errors %}
         selectedDate.textContent = "{{ selected_date|date:'l, F j, Y'|escapejs }}";
         modal.showModal();
+        {% endif %}
+        {% if unavailable_day_error %}
+        unavailableModal.showModal();
         {% endif %}
     })();
 </script>

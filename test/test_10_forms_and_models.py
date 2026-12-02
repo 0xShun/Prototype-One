@@ -79,11 +79,11 @@ class IntakeFormTests(TestCase):
         form = IntakeResponseForm()
 
         expected_choices = [
-            ('1', '1 - Never'),
-            ('2', '2 - Rarely'),
-            ('3', '3 - Sometimes'),
-            ('4', '4 - Often'),
-            ('5', '5 - Very often'),
+            ('1', '1 = Never / Strongly Disagree'),
+            ('2', '2 = Seldom / Disagree'),
+            ('3', '3 = Sometimes / Neutral'),
+            ('4', '4 = Often / Agree'),
+            ('5', '5 = Always / Strongly Agree'),
         ]
         for index in range(1, 23):
             self.assertEqual(list(form.fields[f'q{index}'].widget.choices), expected_choices)
