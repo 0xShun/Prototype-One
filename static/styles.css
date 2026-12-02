@@ -2221,6 +2221,13 @@ input:focus, select:focus, textarea:focus { outline: 2px solid rgba(20, 33, 61, 
   font-size: 0.9rem;
 }
 
+.student-directory-table thead tr,
+.student-directory-table tbody tr,
+.student-directory-table th,
+.student-directory-table td {
+  background: #fff;
+}
+
 .support-table th,
 .support-table td {
   padding: 0.8rem 0.7rem;
@@ -4260,7 +4267,7 @@ textarea {
   color: #fff;
 }
 .month-calendar__day--all-day-unavailable .schedule-dot--unavailable {
-  background: #fff;
+  display: none;
 }
 .month-calendar__dots { display: flex; gap: 0.2rem; min-height: 0.4rem; }
 .month-calendar__dots .schedule-dot { width: 0.4rem; height: 0.4rem; }
